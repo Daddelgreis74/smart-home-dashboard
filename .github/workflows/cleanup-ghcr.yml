@@ -1,0 +1,103 @@
+name: Cleanup Old GHCR Images
+
+on:
+  schedule:
+    - cron: '0 3 * * 0' # Every Sunday at 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PACKAGE_NAME: smart-home-dashboard
+      KEEP_TAGGED: 10
+      MIN_UNTAGGED_AGE_HOURS: 24
+    steps:
+      - name: Prune old and untagged GHCR versions
+        run: |
+          node -e '
+            const token = process.env.GH_TOKEN;
+            const pkg = encodeURIComponent(process.env.PACKAGE_NAME);
+            const keepTagged = Number(process.env.KEEP_TAGGED || 10);
+            const minAgeMs = Number(process.env.MIN_UNTAGGED_AGE_HOURS || 24) * 3600 * 1000;
+            const headers = {
+              Authorization: `Bearer ${token}`,
+              Accept: "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28"
+            };
+
+            async function fetchAll() {
+              const all = [];
+              let page = 1;
+              while (true) {
+                const url = `https://api.github.com/user/packages/container/${pkg}/versions?per_page=100&page=${page}`;
+                const res = await fetch(url, { headers });
+                if (!res.ok) throw new Error(`List failed: HTTP ${res.status} ${await res.text()}`);
+                const batch = await res.json();
+                all.push(...batch);
+                if (batch.length < 100) break;
+                page++;
+              }
+              return all;
+            }
+
+            (async () => {
+              const versions = await fetchAll();
+              versions.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
+              const keepIds = new Set();
+              let taggedKept = 0;
+
+              for (const v of versions) {
+                const tags = v.metadata?.container?.tags || [];
+                if (tags.includes("latest") || tags.includes("main")) {
+                  keepIds.add(v.id);
+                }
+              }
+
+              for (const v of versions) {
+                const tags = v.metadata?.container?.tags || [];
+                if (tags.length > 0 && !tags.every(t => t === "main")) {
+                  if (taggedKept < keepTagged) {
+                    keepIds.add(v.id);
+                    taggedKept++;
+                  }
+                }
+              }
+
+              const now = Date.now();
+              const toDelete = versions.filter(v => {
+                if (keepIds.has(v.id)) return false;
+                const tags = v.metadata?.container?.tags || [];
+                if (tags.length === 0 && (now - new Date(v.created_at).getTime()) < minAgeMs) {
+                  return false;
+                }
+                return true;
+              });
+
+              console.log(`Total: ${versions.length}, Keeping: ${versions.length - toDelete.length}, Deleting: ${toDelete.length}`);
+              let deleted = 0, failed = 0;
+              for (const v of toDelete) {
+                const res = await fetch(`https://api.github.com/user/packages/container/${pkg}/versions/${v.id}`, {
+                  method: "DELETE",
+                  headers
+                });
+                if (res.ok || res.status === 204) {
+                  deleted++;
+                } else {
+                  failed++;
+                  console.log(`Failed to delete ${v.id}: HTTP ${res.status} ${await res.text()}`);
+                }
+              }
+              console.log(`Cleanup finished. Deleted: ${deleted}, Failed: ${failed}`);
+              if (failed > 0) process.exit(1);
+            })().catch(err => {
+              console.error(err);
+              process.exit(1);
+            });
+          '
