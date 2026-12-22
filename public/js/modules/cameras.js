@@ -6,6 +6,74 @@ export let activeMsePlayers = {};
 export let currentCameras = [];
 export let fullscreenInterval = null;
 export let fullscreenMsePlayer = null;
+let editingCameraId = null;
+
+function resetCameraForm() {
+  const nameInput = document.getElementById('cameraManName');
+  const urlInput = document.getElementById('cameraManUrl');
+  const intervalSelect = document.getElementById('cameraManInterval');
+  const ptzCheckbox = document.getElementById('cameraManPtz');
+  const ptzCreds = document.getElementById('cameraManPtzCreds');
+  const ptzHostInput = document.getElementById('cameraManPtzHost');
+  const ptzPortInput = document.getElementById('cameraManPtzPort');
+  const ptzUserInput = document.getElementById('cameraManPtzUser');
+  const ptzPassInput = document.getElementById('cameraManPtzPass');
+  const addBtn = document.getElementById('addCameraBtn');
+  const cancelBtn = document.getElementById('cancelEditCameraBtn');
+
+  editingCameraId = null;
+  if (nameInput) nameInput.value = '';
+  if (urlInput) urlInput.value = '';
+  if (intervalSelect) intervalSelect.value = '0';
+  if (ptzCheckbox) ptzCheckbox.checked = false;
+  if (ptzCreds) ptzCreds.style.display = 'none';
+  if (ptzHostInput) ptzHostInput.value = '';
+  if (ptzPortInput) ptzPortInput.value = '2020';
+  if (ptzUserInput) ptzUserInput.value = '';
+  if (ptzPassInput) ptzPassInput.value = '';
+  if (cancelBtn) cancelBtn.style.display = 'none';
+  if (addBtn) {
+    const lang = Config.get('dashboard_lang', 'de');
+    const addLabel = (window.translations && window.translations[lang] && window.translations[lang].camera_add_btn)
+      ? window.translations[lang].camera_add_btn
+      : 'Kamera hinzufügen';
+    addBtn.innerHTML = `<i class="fas fa-plus"></i> <span data-i18n="camera_add_btn">${addLabel}</span>`;
+  }
+}
+
+export function editCamera(id) {
+  const cam = currentCameras.find((c) => c.id === id);
+  if (!cam) return;
+
+  const nameInput = document.getElementById('cameraManName');
+  const urlInput = document.getElementById('cameraManUrl');
+  const intervalSelect = document.getElementById('cameraManInterval');
+  const ptzCheckbox = document.getElementById('cameraManPtz');
+  const ptzCreds = document.getElementById('cameraManPtzCreds');
+  const ptzHostInput = document.getElementById('cameraManPtzHost');
+  const ptzPortInput = document.getElementById('cameraManPtzPort');
+  const ptzUserInput = document.getElementById('cameraManPtzUser');
+  const ptzPassInput = document.getElementById('cameraManPtzPass');
+  const addBtn = document.getElementById('addCameraBtn');
+  const cancelBtn = document.getElementById('cancelEditCameraBtn');
+
+  editingCameraId = cam.id;
+  if (nameInput) nameInput.value = cam.name || '';
+  if (urlInput) urlInput.value = cam.url || '';
+  if (intervalSelect) intervalSelect.value = String(cam.interval || 0);
+  if (ptzCheckbox) ptzCheckbox.checked = cam.ptz === true;
+  if (ptzCreds) ptzCreds.style.display = cam.ptz === true ? 'flex' : 'none';
+  if (ptzHostInput) ptzHostInput.value = cam.ptzHost || '';
+  if (ptzPortInput) ptzPortInput.value = String(cam.ptzPort || 2020);
+  if (ptzUserInput) ptzUserInput.value = cam.ptzUser || '';
+  if (ptzPassInput) ptzPassInput.value = cam.ptzPass || '';
+  if (addBtn) addBtn.innerHTML = '<i class="fas fa-save"></i> <span>Änderungen speichern</span>';
+  if (cancelBtn) cancelBtn.style.display = 'inline-flex';
+  if (nameInput) {
+    nameInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    nameInput.focus();
+  }
+}
 
 function isCameraRtsp(cam) {
   return Boolean(cam && (cam.isRtsp || /^rtsps?:\/\//i.test(cam.url || '')));
@@ -177,8 +245,13 @@ function createMsePlayer(videoEl, camId) {
 
 export async function initCameraWidget(socket) {
   const addBtn = document.getElementById('addCameraBtn');
+  const cancelBtn = document.getElementById('cancelEditCameraBtn');
   const ptzCheckbox = document.getElementById('cameraManPtz');
   const ptzCreds = document.getElementById('cameraManPtzCreds');
+
+  if (cancelBtn) {
+    cancelBtn.addEventListener('click', resetCameraForm);
+  }
 
   // PTZ-Optionen ein-/ausblenden
   if (ptzCheckbox && ptzCreds) {
@@ -215,30 +288,31 @@ export async function initCameraWidget(socket) {
       }
 
       try {
+        const payload = {
+          ...(editingCameraId ? { id: editingCameraId } : {}),
+          name,
+          url,
+          interval,
+          ptz,
+          ptzHost,
+          ptzPort,
+          ptzUser,
+          ptzPass
+        };
         const res = await fetch('/api/cameras', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, url, interval, ptz, ptzHost, ptzPort, ptzUser, ptzPass })
+          body: JSON.stringify(payload)
         });
         const data = await res.json();
         if (data && data.success) {
-          nameInput.value = '';
-          urlInput.value = '';
-          if (intervalSelect) intervalSelect.value = '0';
-          if (ptzCheckbox) {
-            ptzCheckbox.checked = false;
-            if (ptzCreds) ptzCreds.style.display = 'none';
-          }
-          if (ptzHostInput) ptzHostInput.value = '';
-          if (ptzPortInput) ptzPortInput.value = '2020';
-          if (ptzUserInput) ptzUserInput.value = '';
-          if (ptzPassInput) ptzPassInput.value = '';
+          resetCameraForm();
         } else {
-          alert('Fehler beim Hinzufügen: ' + (data.error || 'Unbekannter Fehler'));
+          alert('Fehler beim Speichern: ' + (data.error || 'Unbekannter Fehler'));
         }
       } catch (err) {
-        console.error('Fehler beim Hinzufügen der Kamera:', err);
-        alert('Fehler beim Hinzufügen der Kamera: ' + err.message);
+        console.error('Fehler beim Speichern der Kamera:', err);
+        alert('Fehler beim Speichern der Kamera: ' + err.message);
       }
     });
   }
@@ -394,7 +468,10 @@ export function renderCameraSettings(cameras) {
         <span class="t-ip" style="font-size: 9px; color: var(--text-muted); word-break: break-all; max-width: 250px;">${c.url.substring(0, 50)}${c.url.length > 50 ? '...' : ''}</span>
         <span style="font-size: 9px; color: var(--primary); font-weight: 600;">${modeText}</span>
       </div>
-      <button class="t-btn danger" style="padding: 6px 10px;" onclick="removeCamera('${c.id}')"><i class="fas fa-trash"></i></button>
+      <div style="display: flex; gap: 6px; flex-shrink: 0;">
+        <button class="t-btn" style="padding: 6px 10px;" title="Kamera bearbeiten" onclick="editCamera('${c.id}')"><i class="fas fa-pen"></i></button>
+        <button class="t-btn danger" style="padding: 6px 10px;" title="Kamera löschen" onclick="removeCamera('${c.id}')"><i class="fas fa-trash"></i></button>
+      </div>
     `;
     list.appendChild(row);
   });
@@ -405,7 +482,9 @@ export async function removeCamera(id) {
   try {
     const res = await fetch('/api/cameras/' + id, { method: 'DELETE' });
     const data = await res.json();
-    if (!data.success) {
+    if (data.success && editingCameraId === id) {
+      resetCameraForm();
+    } else if (!data.success) {
       alert(getLangText('deleteCameraError') + ' ' + (data.error || 'Error'));
     }
   } catch (err) {
@@ -415,6 +494,7 @@ export async function removeCamera(id) {
 
 // Make globally accessible
 window.removeCamera = removeCamera;
+window.editCamera = editCamera;
 
 export function renderCameraWidget(cameras) {
   const grid = document.getElementById('cameraGrid');
