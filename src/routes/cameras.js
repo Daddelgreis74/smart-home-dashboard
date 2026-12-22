@@ -215,7 +215,7 @@ router.post('/ptz/:id', async (req, res) => {
       return res.status(400).json({ success: false, error: 'PTZ ist für diese Kamera nicht aktiviert.' });
     }
 
-    const { direction, speed = 0.5, timeout = 1 } = req.body;
+    const { direction, speed = 0.5, timeout = 1, durationMs, continuous = false } = req.body;
     if (!['up', 'down', 'left', 'right', 'stop'].includes(direction)) {
       return res.status(400).json({ success: false, error: 'Ungültige Bewegungsrichtung.' });
     }
@@ -235,7 +235,7 @@ router.post('/ptz/:id', async (req, res) => {
       return res.status(400).json({ success: false, error: 'PTZ-Host muss eine private/lokale Adresse sein.' });
     }
 
-    // Helper: Thingino HTTP Motor API fallback
+    // Helper: Legacy unauthenticated Thingino HTTP Motor API fallback
     const tryThinginoMotor = async () => {
       const http = require('http');
       let stepX = 0;
@@ -251,23 +251,31 @@ router.post('/ptz/:id', async (req, res) => {
       const thinginoUrl = `http://${host}/x/json-motor.cgi?d=g&x=${stepX}&y=${stepY}`;
       return new Promise((resolve, reject) => {
         const req = http.get(thinginoUrl, { timeout: 3000 }, (resp) => {
-          if (resp.statusCode === 200) {
-            resolve(true);
-          } else {
-            reject(new Error(`Thingino returned HTTP ${resp.statusCode}`));
-          }
+          let body = '';
+          resp.on('data', (chunk) => {
+            if (body.length < 4096) body += chunk.toString('utf8');
+          });
+          resp.on('end', () => {
+            if (resp.statusCode === 200 && !/"error"\s*:/.test(body)) {
+              resolve(true);
+            } else {
+              reject(new Error(`Thingino returned HTTP ${resp.statusCode}`));
+            }
+          });
         });
         req.on('error', reject);
         req.on('timeout', () => { req.destroy(); reject(new Error('Thingino timeout')); });
       });
     };
 
-    // If port is 80 or if it's explicitly Thingino, try Thingino motor first
-    if (port === 80) {
+    // Only try unauthenticated legacy Thingino CGI first when port 80 is set without ONVIF credentials.
+    // Thingino 2+ requires API-Key/session for /x/json-motor.cgi and works reliably via authenticated ONVIF on port 80.
+    const hasPtzCreds = Boolean(camera.ptzUser || camera.ptzPass);
+    if (port === 80 && !hasPtzCreds) {
       try {
         await tryThinginoMotor();
         return res.json({ success: true, direction, type: 'thingino' });
-      } catch(e) {
+      } catch (e) {
         console.warn('[Thingino PTZ Attempt Failed, trying ONVIF]:', e.message);
       }
     }
@@ -288,7 +296,7 @@ router.post('/ptz/:id', async (req, res) => {
 
       if (direction === 'stop') {
         await device.ptzStop();
-        return res.json({ success: true, action: 'stop' });
+        return res.json({ success: true, action: 'stop', type: 'onvif' });
       }
 
       const moveSpeed = { x: 0, y: 0, z: 0 };
@@ -298,18 +306,30 @@ router.post('/ptz/:id', async (req, res) => {
       if (direction === 'up') moveSpeed.y = s;
       if (direction === 'down') moveSpeed.y = -s;
 
+      const moveDurationMs = Math.min(2000, Math.max(150, Number(durationMs) || 350));
       await device.ptzMove({
         speed: moveSpeed,
         timeout: Math.min(5, Math.max(0.5, Number(timeout) || 1))
       });
 
-      return res.json({ success: true, direction, type: 'onvif' });
-    } catch(onvifErr) {
+      // Many ONVIF cameras (including Thingino) ignore the SOAP ContinuousMove Timeout
+      // and keep moving until an explicit Stop command is sent.
+      if (continuous !== true) {
+        await new Promise((resolve) => setTimeout(resolve, moveDurationMs));
+        try {
+          await device.ptzStop();
+        } catch (stopErr) {
+          console.warn('[ONVIF PTZ Stop Warning]:', stopErr.message);
+        }
+      }
+
+      return res.json({ success: true, direction, type: 'onvif', stopped: continuous !== true });
+    } catch (onvifErr) {
       // ONVIF failed - try Thingino motor fallback
       try {
         await tryThinginoMotor();
         return res.json({ success: true, direction, type: 'thingino-fallback' });
-      } catch(thinginoErr) {
+      } catch (thinginoErr) {
         throw new Error(`ONVIF (${onvifErr.message}) and Thingino (${thinginoErr.message}) both failed`);
       }
     }

@@ -100,11 +100,13 @@ export async function initCameraWidget(socket) {
   }
 
   // 3. PTZ Steuerungs-Buttons Initialisierung
+  let ptzBusy = false;
   const sendPtz = async (dir) => {
     const fsImg = document.getElementById('fullscreenCameraImg');
     const camId = fsImg ? fsImg.dataset.cameraId : null;
-    if (!camId) return;
+    if (!camId || (ptzBusy && dir !== 'stop')) return;
 
+    ptzBusy = true;
     try {
       await fetch(`/api/cameras/ptz/${camId}`, {
         method: 'POST',
@@ -113,6 +115,8 @@ export async function initCameraWidget(socket) {
       });
     } catch (err) {
       console.error('[PTZ Error] Senden fehlgeschlagen:', err);
+    } finally {
+      ptzBusy = false;
     }
   };
 
