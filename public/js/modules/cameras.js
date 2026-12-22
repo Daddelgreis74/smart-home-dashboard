@@ -31,9 +31,11 @@ function createMsePlayer(videoEl, camId) {
   let reconnectTimer = null;
   let stopped = false;
   let queue = [];
+  let hasInitSegment = false;
 
   const cleanupMedia = () => {
     queue = [];
+    hasInitSegment = false;
     sb = null;
     if (objectUrl) {
       URL.revokeObjectURL(objectUrl);
@@ -46,19 +48,46 @@ function createMsePlayer(videoEl, camId) {
   };
 
   const flushQueue = () => {
-    if (!sb || sb.updating || queue.length === 0) return;
+    if (stopped || !sb || sb.updating || queue.length === 0) return;
+    const chunk = queue.shift();
     try {
-      const chunk = queue.shift();
       sb.appendBuffer(chunk);
-      if (videoEl.buffered && videoEl.buffered.length > 0) {
-        const end = videoEl.buffered.end(videoEl.buffered.length - 1);
-        if (end - videoEl.currentTime > 2) {
-          videoEl.currentTime = Math.max(0, end - 0.15);
-        }
-      }
+      hasInitSegment = true;
     } catch (err) {
+      if (err && err.name === 'QuotaExceededError' && videoEl.buffered && videoEl.buffered.length > 0) {
+        queue.unshift(chunk);
+        try {
+          const start = videoEl.buffered.start(0);
+          const end = videoEl.buffered.end(videoEl.buffered.length - 1);
+          if (end - start > 1) {
+            sb.remove(start, end - 1);
+            return;
+          }
+        } catch (trimErr) { /* ignore */ }
+      }
       console.warn('[go2rtc MSE] Buffer-Fehler:', err.message);
     }
+  };
+
+  const onUpdateEnd = () => {
+    if (stopped || !sb || sb.updating) return;
+    if (videoEl.buffered && videoEl.buffered.length > 0) {
+      const start = videoEl.buffered.start(0);
+      const end = videoEl.buffered.end(videoEl.buffered.length - 1);
+      if (videoEl.currentTime < start || (end - videoEl.currentTime > 2.5)) {
+        videoEl.currentTime = Math.max(start, end - 0.15);
+      }
+      if (videoEl.paused) {
+        videoEl.play().catch(() => {});
+      }
+      if (end - start > 20) {
+        try {
+          sb.remove(start, end - 5);
+          return;
+        } catch (err) { /* ignore */ }
+      }
+    }
+    flushQueue();
   };
 
   const connect = () => {
@@ -89,7 +118,7 @@ function createMsePlayer(videoEl, camId) {
               try {
                 sb = ms.addSourceBuffer(msg.value);
                 sb.mode = 'segments';
-                sb.addEventListener('updateend', flushQueue);
+                sb.addEventListener('updateend', onUpdateEnd);
                 flushQueue();
                 videoEl.play().catch(() => {});
               } catch (err) {
@@ -103,7 +132,7 @@ function createMsePlayer(videoEl, camId) {
           console.warn('[go2rtc MSE] Ungültige Nachricht:', err.message);
         }
       } else if (ev.data instanceof ArrayBuffer) {
-        if (queue.length > 60) {
+        if (hasInitSegment && queue.length > 60) {
           queue = [];
         }
         queue.push(ev.data);
