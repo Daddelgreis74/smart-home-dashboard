@@ -82,7 +82,7 @@ app.use(express.json({ limit: '256kb' }));
 const server = http.createServer(app);
 
 // 5. Socket.io initialisieren
-const io = new Server(server);
+const io = new Server(server, { destroyUpgrade: false });
 app.set('io', io); // Macht 'io' in Routern über req.app.get('io') verfügbar
 attachGo2rtcWsProxy(server);
 
