@@ -213,7 +213,7 @@ router.post('/', (req, res) => {
     fileStore.saveCameras(camerasRAM);
 
     if (isRtspUrl(camera.url)) {
-      syncCameraStream(camera).catch(() => {});
+      syncCameraStream(camera, true).catch(() => {});
     } else {
       removeCameraStream(camera.id).catch(() => {});
     }

@@ -13,6 +13,7 @@ let childProc = null;
 let stopping = false;
 let restartTimer = null;
 let resolvedBinary = null;
+const registeredStreams = new Map();
 
 function isRtspUrl(url) {
   return /^rtsps?:\/\//i.test(String(url || '').trim());
@@ -128,13 +129,17 @@ async function waitForGo2rtc(maxWaitMs = 5000) {
   return false;
 }
 
-async function syncCameraStream(camera) {
+async function syncCameraStream(camera, force = false) {
   if (!camera || !isRtspUrl(camera.url)) return false;
+  if (!force && registeredStreams.get(camera.id) === camera.url) {
+    return true;
+  }
   const name = streamNameForCamera(camera.id);
   const apiPath = `/api/streams?name=${encodeURIComponent(name)}&src=${encodeURIComponent(camera.url)}`;
   try {
     const res = await go2rtcApiRequest('PUT', apiPath, 3000);
     if (res.statusCode >= 200 && res.statusCode < 300) {
+      registeredStreams.set(camera.id, camera.url);
       return true;
     }
     console.warn(`[go2rtc] Stream-Registrierung fehlgeschlagen (${name}): HTTP ${res.statusCode}`);
@@ -146,6 +151,7 @@ async function syncCameraStream(camera) {
 }
 
 async function removeCameraStream(camId) {
+  registeredStreams.delete(camId);
   const name = streamNameForCamera(camId);
   try {
     await go2rtcApiRequest('DELETE', `/api/streams?src=${encodeURIComponent(name)}`, 3000);
@@ -165,6 +171,7 @@ async function syncAllCameras(cameras) {
 
 function startProcess(binary, configPath) {
   if (stopping) return;
+  registeredStreams.clear();
   try {
     const proc = spawn(binary, ['-config', configPath], {
       stdio: ['ignore', 'pipe', 'pipe']
@@ -218,6 +225,7 @@ async function initGo2rtc() {
 
 function stopGo2rtc() {
   stopping = true;
+  registeredStreams.clear();
   clearTimeout(restartTimer);
   restartTimer = null;
   if (childProc && !childProc.killed) {
