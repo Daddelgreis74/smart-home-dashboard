@@ -2,8 +2,149 @@ import { Config } from './config.js';
 import { getLangText, getTimestampedUrl } from './utils.js';
 
 export let activeCameraIntervals = {};
+export let activeMsePlayers = {};
 export let currentCameras = [];
 export let fullscreenInterval = null;
+export let fullscreenMsePlayer = null;
+
+function isCameraRtsp(cam) {
+  return Boolean(cam && (cam.isRtsp || /^rtsps?:\/\//i.test(cam.url || '')));
+}
+
+function getSupportedMseCodecs() {
+  if (typeof window.MediaSource === 'undefined') return [];
+  const candidates = [
+    { mime: 'video/mp4; codecs="avc1.640029"', name: 'avc1.640029' },
+    { mime: 'video/mp4; codecs="avc1.42E01E"', name: 'avc1.42E01E' },
+    { mime: 'video/mp4; codecs="hev1.1.6.L153.B0"', name: 'hev1.1.6.L153.B0' },
+    { mime: 'audio/mp4; codecs="mp4a.40.2"', name: 'mp4a.40.2' },
+    { mime: 'audio/mp4; codecs="opus"', name: 'opus' }
+  ];
+  return candidates.filter((c) => MediaSource.isTypeSupported(c.mime)).map((c) => c.name);
+}
+
+function createMsePlayer(videoEl, camId) {
+  let ws = null;
+  let ms = null;
+  let sb = null;
+  let objectUrl = null;
+  let reconnectTimer = null;
+  let stopped = false;
+  let queue = [];
+
+  const cleanupMedia = () => {
+    queue = [];
+    sb = null;
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+      objectUrl = null;
+    }
+    if (videoEl) {
+      videoEl.removeAttribute('src');
+      videoEl.load();
+    }
+  };
+
+  const flushQueue = () => {
+    if (!sb || sb.updating || queue.length === 0) return;
+    try {
+      const chunk = queue.shift();
+      sb.appendBuffer(chunk);
+      if (videoEl.buffered && videoEl.buffered.length > 0) {
+        const end = videoEl.buffered.end(videoEl.buffered.length - 1);
+        if (end - videoEl.currentTime > 2) {
+          videoEl.currentTime = Math.max(0, end - 0.15);
+        }
+      }
+    } catch (err) {
+      console.warn('[go2rtc MSE] Buffer-Fehler:', err.message);
+    }
+  };
+
+  const connect = () => {
+    if (stopped || !videoEl || !videoEl.isConnected) return;
+    cleanupMedia();
+
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${window.location.host}/api/cameras/ws/${encodeURIComponent(camId)}`;
+    ws = new WebSocket(wsUrl);
+    ws.binaryType = 'arraybuffer';
+
+    ws.onopen = () => {
+      const codecs = getSupportedMseCodecs();
+      ws.send(JSON.stringify({ type: 'mse', value: codecs.join(',') }));
+    };
+
+    ws.onmessage = (ev) => {
+      if (stopped) return;
+      if (typeof ev.data === 'string') {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'mse' && msg.value) {
+            ms = new MediaSource();
+            objectUrl = URL.createObjectURL(ms);
+            videoEl.src = objectUrl;
+            ms.addEventListener('sourceopen', () => {
+              if (stopped || !ms || ms.readyState !== 'open') return;
+              try {
+                sb = ms.addSourceBuffer(msg.value);
+                sb.mode = 'segments';
+                sb.addEventListener('updateend', flushQueue);
+                flushQueue();
+                videoEl.play().catch(() => {});
+              } catch (err) {
+                console.warn('[go2rtc MSE] SourceBuffer fehlgeschlagen:', err.message);
+              }
+            }, { once: true });
+          } else if (msg.type === 'error') {
+            console.warn('[go2rtc MSE] Stream-Fehler:', msg.value);
+          }
+        } catch (err) {
+          console.warn('[go2rtc MSE] Ungültige Nachricht:', err.message);
+        }
+      } else if (ev.data instanceof ArrayBuffer) {
+        if (queue.length > 60) {
+          queue = [];
+        }
+        queue.push(ev.data);
+        flushQueue();
+      }
+    };
+
+    const scheduleReconnect = () => {
+      if (stopped) return;
+      clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(() => {
+        if (!stopped && videoEl && videoEl.isConnected) {
+          connect();
+        }
+      }, 3000);
+    };
+
+    ws.onerror = () => {
+      if (ws) ws.close();
+    };
+    ws.onclose = scheduleReconnect;
+  };
+
+  connect();
+
+  return {
+    stop() {
+      stopped = true;
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+      if (ws) {
+        ws.onclose = null;
+        ws.onerror = null;
+        ws.onmessage = null;
+        try { ws.close(); } catch (err) { /* ignore */ }
+        ws = null;
+      }
+      cleanupMedia();
+    }
+  };
+}
 
 export async function initCameraWidget(socket) {
   const addBtn = document.getElementById('addCameraBtn');
@@ -80,9 +221,18 @@ export async function initCameraWidget(socket) {
     const closeOverlay = () => {
       overlay.setAttribute('hidden', '');
       const fsImg = document.getElementById('fullscreenCameraImg');
+      const fsVideo = document.getElementById('fullscreenCameraVideo');
       const ptzControls = document.getElementById('cameraFullscreenPtzControls');
       if (ptzControls) ptzControls.style.display = 'none';
+      if (fullscreenMsePlayer) {
+        fullscreenMsePlayer.stop();
+        fullscreenMsePlayer = null;
+      }
+      if (fsVideo) {
+        fsVideo.style.display = 'none';
+      }
       if (fsImg) {
+        fsImg.style.display = '';
         fsImg.src = '';
         delete fsImg.dataset.cameraId;
       }
@@ -162,7 +312,15 @@ export async function initCameraWidget(socket) {
         const activeFullscreenCameraId = fsImg.dataset.cameraId;
         const activeCam = currentCameras.find(c => c.id === activeFullscreenCameraId);
         if (activeCam) {
-          fsImg.src = getTimestampedUrl(`/api/cameras/stream/${activeCam.id}`);
+          const fsVideo = document.getElementById('fullscreenCameraVideo');
+          if (isCameraRtsp(activeCam) && activeCam.interval === 0 && typeof window.MediaSource !== 'undefined' && fsVideo) {
+            if (fullscreenMsePlayer) {
+              fullscreenMsePlayer.stop();
+            }
+            fullscreenMsePlayer = createMsePlayer(fsVideo, activeCam.id);
+          } else {
+            fsImg.src = getTimestampedUrl(`/api/cameras/stream/${activeCam.id}`);
+          }
         }
       }
     }
@@ -192,9 +350,9 @@ export function renderCameraSettings(cameras) {
     row.className = 'tasmota-row';
     row.style.cssText = 'display: flex; align-items: center; justify-content: space-between; padding: 8px; background: rgba(255,255,255,0.02); border-radius: 8px; border: 1px solid rgba(255,255,255,0.05);';
     
-    let modeText = 'Live-Video (MJPEG)';
-    if (c.interval === 1) modeText = 'Aktualisierung: 1s';
-    else if (c.interval > 1) modeText = `Aktualisierung: ${c.interval}s`;
+    let modeText = isCameraRtsp(c) ? 'RTSP Live (go2rtc)' : 'Live-Video (MJPEG)';
+    if (c.interval === 1) modeText = isCameraRtsp(c) ? 'RTSP Snapshot: 1s' : 'Aktualisierung: 1s';
+    else if (c.interval > 1) modeText = isCameraRtsp(c) ? `RTSP Snapshot: ${c.interval}s` : `Aktualisierung: ${c.interval}s`;
 
     const ptzBadge = c.ptz ? '<span style="font-size: 8.5px; background: rgba(0,240,255,0.15); color: var(--primary); padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(0,240,255,0.3); font-weight: 600; width: fit-content;">ONVIF PTZ</span>' : '';
 
@@ -235,6 +393,8 @@ export function renderCameraWidget(cameras) {
 
   Object.values(activeCameraIntervals).forEach(clearInterval);
   activeCameraIntervals = {};
+  Object.values(activeMsePlayers).forEach((player) => player.stop());
+  activeMsePlayers = {};
 
   grid.className = 'camera-grid';
   grid.innerHTML = '';
@@ -254,12 +414,26 @@ export function renderCameraWidget(cameras) {
     card.className = 'camera-card';
     card.style.cssText = 'position: relative; border-radius: 12px; overflow: hidden; background: rgba(0,0,0,0.4); aspect-ratio: 16/9; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all var(--transition); border: 1px solid rgba(255,255,255,0.06);';
     
-    const img = document.createElement('img');
-    img.className = 'camera-feed-img';
-    img.style.cssText = 'width: 100%; height: 100%; object-fit: cover; transition: filter var(--transition);';
-    img.alt = c.name;
     const streamProxyUrl = `/api/cameras/stream/${c.id}`;
-    img.src = streamProxyUrl;
+    const useMse = isCameraRtsp(c) && c.interval === 0 && typeof window.MediaSource !== 'undefined';
+
+    let mediaEl;
+    if (useMse) {
+      const video = document.createElement('video');
+      video.className = 'camera-feed-video';
+      video.autoplay = true;
+      video.muted = true;
+      video.playsInline = true;
+      video.style.cssText = 'width: 100%; height: 100%; object-fit: cover;';
+      mediaEl = video;
+    } else {
+      const img = document.createElement('img');
+      img.className = 'camera-feed-img';
+      img.style.cssText = 'width: 100%; height: 100%; object-fit: cover; transition: filter var(--transition);';
+      img.alt = c.name;
+      img.src = streamProxyUrl;
+      mediaEl = img;
+    }
 
     const liveDot = document.createElement('div');
     liveDot.className = 'camera-live-dot';
@@ -271,11 +445,12 @@ export function renderCameraWidget(cameras) {
     nameBadge.style.cssText = 'position: absolute; bottom: 8px; left: 8px; padding: 4px 8px; background: rgba(15, 18, 37, 0.75); backdrop-filter: blur(8px); border-radius: 6px; font-size: 10px; font-weight: 600; color: #fff; z-index: 2; border: 1px solid rgba(255,255,255,0.08);';
     nameBadge.textContent = c.name;
 
-    card.append(img, liveDot, nameBadge);
+    card.append(mediaEl, liveDot, nameBadge);
 
     card.addEventListener('click', () => {
       const overlay = document.getElementById('cameraFullscreenOverlay');
       const fsImg = document.getElementById('fullscreenCameraImg');
+      const fsVideo = document.getElementById('fullscreenCameraVideo');
       const fsTitle = document.getElementById('fullscreenCameraTitle');
       const ptzControls = document.getElementById('cameraFullscreenPtzControls');
 
@@ -284,9 +459,13 @@ export function renderCameraWidget(cameras) {
           clearInterval(fullscreenInterval);
           fullscreenInterval = null;
         }
+        if (fullscreenMsePlayer) {
+          fullscreenMsePlayer.stop();
+          fullscreenMsePlayer = null;
+        }
 
+        // Always set cameraId on fsImg so PTZ controls work for both HTTP and RTSP cameras
         fsImg.dataset.cameraId = c.id;
-        fsImg.src = getTimestampedUrl(streamProxyUrl);
         if (fsTitle) fsTitle.textContent = c.name;
 
         // PTZ-Steuerkreuz NUR einblenden, wenn die Kamera als PTZ konfiguriert ist
@@ -296,44 +475,59 @@ export function renderCameraWidget(cameras) {
 
         overlay.removeAttribute('hidden');
 
-        const refreshMs = c.interval > 0 ? (c.interval * 1000) : (240 * 1000);
-        fullscreenInterval = setInterval(() => {
+        if (useMse && fsVideo) {
+          fsImg.style.display = 'none';
+          fsImg.src = '';
+          fsVideo.style.display = 'block';
+          fullscreenMsePlayer = createMsePlayer(fsVideo, c.id);
+        } else {
+          if (fsVideo) fsVideo.style.display = 'none';
+          fsImg.style.display = '';
           fsImg.src = getTimestampedUrl(streamProxyUrl);
-        }, refreshMs);
 
-        fsImg.onerror = () => {
-          console.warn(`[Camera Fullscreen Error] Failed to load fullscreen for '${c.name}'.`);
-          setTimeout(() => {
-            if (!overlay.hasAttribute('hidden')) {
-              fsImg.src = getTimestampedUrl(streamProxyUrl);
-            }
-          }, 3000);
-        };
+          const refreshMs = c.interval > 0 ? (c.interval * 1000) : (240 * 1000);
+          fullscreenInterval = setInterval(() => {
+            fsImg.src = getTimestampedUrl(streamProxyUrl);
+          }, refreshMs);
+
+          fsImg.onerror = () => {
+            console.warn(`[Camera Fullscreen Error] Failed to load fullscreen for '${c.name}'.`);
+            setTimeout(() => {
+              if (!overlay.hasAttribute('hidden')) {
+                fsImg.src = getTimestampedUrl(streamProxyUrl);
+              }
+            }, 3000);
+          };
+        }
       }
     });
 
-    img.onerror = () => {
-      console.warn(`[Camera Error] Failed to load feed for '${c.name}'. Reconnecting...`);
-      setTimeout(() => {
-        if (img.isConnected) {
-          img.src = getTimestampedUrl(streamProxyUrl);
-        }
-      }, 3000);
-    };
-
-    if (c.interval > 0) {
-      const intervalMs = c.interval * 1000;
-      activeCameraIntervals[c.id] = setInterval(() => {
-        img.src = getTimestampedUrl(streamProxyUrl);
-      }, intervalMs);
-    } else {
-      activeCameraIntervals[c.id] = setInterval(() => {
-        console.log(`[Camera Watchdog] Periodic auto-refresh for live camera '${c.name}'`);
-        img.src = getTimestampedUrl(streamProxyUrl);
-      }, 270000);
-    }
-
     grid.appendChild(card);
+
+    if (useMse) {
+      activeMsePlayers[c.id] = createMsePlayer(mediaEl, c.id);
+    } else {
+      mediaEl.onerror = () => {
+        console.warn(`[Camera Error] Failed to load feed for '${c.name}'. Reconnecting...`);
+        setTimeout(() => {
+          if (mediaEl.isConnected) {
+            mediaEl.src = getTimestampedUrl(streamProxyUrl);
+          }
+        }, 3000);
+      };
+
+      if (c.interval > 0) {
+        const intervalMs = c.interval * 1000;
+        activeCameraIntervals[c.id] = setInterval(() => {
+          mediaEl.src = getTimestampedUrl(streamProxyUrl);
+        }, intervalMs);
+      } else {
+        activeCameraIntervals[c.id] = setInterval(() => {
+          console.log(`[Camera Watchdog] Periodic auto-refresh for live camera '${c.name}'`);
+          mediaEl.src = getTimestampedUrl(streamProxyUrl);
+        }, 270000);
+      }
+    }
   });
 }
 

@@ -10,7 +10,7 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="icon" href="icon.png" type="image/png">
   <link rel="apple-touch-icon" href="icon.png">
-  <link rel="stylesheet" href="styles.css?v=3.25.1">
+  <link rel="stylesheet" href="styles.css?v=3.26.0">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <script defer src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
   <script defer src="translations.js"></script>
@@ -406,9 +406,9 @@
                   <label class="setting-sub-label" data-i18n="camera_add_label">Kamera hinzufügen (Max. 4):</label>
                   <div style="display:flex; flex-direction: column; gap: 8px;">
                     <input type="text" id="cameraManName" data-i18n="camera_name_placeholder" placeholder="Kameraname (z.B. Haustür)">
-                    <input type="text" id="cameraManUrl" data-i18n="camera_url_placeholder" placeholder="HTTP-Bild- oder Stream-URL (JPEG/MJPEG)">
+                    <input type="text" id="cameraManUrl" data-i18n="camera_url_placeholder" placeholder="HTTP- oder RTSP-URL (MJPEG / JPEG / rtsp://...)">
                     <select id="cameraManInterval" class="radio-select" style="max-width: 100%; width: 100%;">
-                      <option value="0" data-i18n="camera_mode_live">🎥 Live-Video / MJPEG-Stream</option>
+                      <option value="0" data-i18n="camera_mode_live">🎥 Live-Video (MJPEG / RTSP)</option>
                       <option value="1" data-i18n="camera_mode_1s">⏱️ Aktualisierung jede Sekunde</option>
                       <option value="2" data-i18n="camera_mode_2s">⏱️ Aktualisierung alle 2 Sekunden</option>
                       <option value="5" data-i18n="camera_mode_5s">⏱️ Aktualisierung alle 5 Sekunden</option>
@@ -440,7 +440,7 @@
                     <i class="fas fa-question-circle"></i> <span data-i18n="camera_guide_title">Anleitung: Kamera einbinden</span> <i class="fas fa-chevron-down" style="font-size: 9px; margin-left: auto;"></i>
                   </span>
                   <div id="cameraHelpText" style="margin-top: 8px; font-size: 10px; color: var(--text-muted); line-height: 1.4; display: flex; flex-direction: column; gap: 6px;" hidden>
-                    <p><strong>Unterstützte Formate:</strong> Dieser Monitor benötigt eine Web-Adresse (beginnend mit <code>http://</code> oder <code>https://</code>), die einen <strong>MJPEG-Videostream</strong> oder <strong>JPEG-Schnappschüsse</strong> liefert.</p>
+                    <p><strong>Unterstützte Formate:</strong> Dieser Monitor unterstützt Web-Adressen (<code>http://</code>, <code>https://</code>) für <strong>MJPEG-Streams / JPEG-Schnappschüsse</strong> sowie direkte <strong>RTSP-Streams</strong> (<code>rtsp://</code>) über das integrierte <strong>go2rtc</strong>.</p>
                     <p><strong>So findest du die richtige URL:</strong></p>
                     <ul style="padding-left: 12px; margin: 0; display: flex; flex-direction: column; gap: 4px; list-style-type: disc;">
                       <li><strong>IP-Überwachungskameras:</strong> Binde die Kamera über die Hersteller-App in dein Heim-WLAN (Fritz!Box) ein. Viele Kameras bieten einen direkten MJPEG/JPEG-Pfad (z.B. <code>http://192.168.178.50/snapshot.jpg</code>).</li>
@@ -991,6 +991,7 @@
     <button class="close-fullscreen-btn" id="closeCameraFullscreen" aria-label="Vollbild schließen"><i class="fas fa-times"></i></button>
     <div class="fullscreen-content">
       <img id="fullscreenCameraImg" src="" alt="Live-Stream">
+      <video id="fullscreenCameraVideo" autoplay muted playsinline style="display: none;"></video>
       <div class="fullscreen-title" id="fullscreenCameraTitle">Kamera</div>
       <!-- PTZ Controls Overlay (Only shown for PTZ enabled cameras) -->
       <div class="ptz-controls-overlay" id="cameraFullscreenPtzControls" style="display: none;">
@@ -1194,6 +1195,6 @@
 
   <script defer src="/socket.io/socket.io.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
-  <script type="module" src="app.js?v=3.25.1"></script></script>
+  <script type="module" src="app.js?v=3.26.0"></script></script></script>
 </body>
 </html>

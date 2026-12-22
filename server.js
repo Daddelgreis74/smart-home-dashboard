@@ -8,6 +8,7 @@ const { runMigration } = require('./src/config/migration');
 const { initSockets } = require('./src/sockets');
 const { initFritzboxConnections, pollPresence } = require('./src/services/fritzboxService');
 const { initUdpListener } = require('./src/services/udpService');
+const { initGo2rtc, stopGo2rtc, attachGo2rtcWsProxy } = require('./src/services/go2rtcService');
 
 // Globales Error-Handling zur Vermeidung von Abstürzen bei unerwarteten Fehlern
 process.on('uncaughtException', (err) => {
@@ -83,6 +84,7 @@ const server = http.createServer(app);
 // 5. Socket.io initialisieren
 const io = new Server(server);
 app.set('io', io); // Macht 'io' in Routern über req.app.get('io') verfügbar
+attachGo2rtcWsProxy(server);
 
 // 6. API-Routen registrieren
 app.use('/api/config', require('./src/routes/config'));
@@ -107,6 +109,10 @@ if (require.main === module) {
   initSockets(io);
   initFritzboxConnections(io);
   initUdpListener(io);
+  initGo2rtc();
+
+  process.on('SIGINT', () => { stopGo2rtc(); process.exit(0); });
+  process.on('SIGTERM', () => { stopGo2rtc(); process.exit(0); });
 
   // Presence-Polling starten (Fritz!Box-Abfrage)
   setInterval(pollPresence, 30000);

@@ -1,21 +1,41 @@
 const express = require('express');
 const fileStore = require('../utils/fileStore');
 const { cleanName } = require('../utils/validation');
+const {
+  GO2RTC_HOST,
+  GO2RTC_PORT,
+  isRtspUrl,
+  maskRtspUrl,
+  streamNameForCamera,
+  syncCameraStream,
+  removeCameraStream,
+  getStatus
+} = require('../services/go2rtcService');
 
 const router = express.Router();
 
+function maskCameraForClient(camera) {
+  const cam = { ...camera };
+  if (cam.ptzPass) {
+    cam.ptzPass = '********';
+  }
+  const rtsp = isRtspUrl(cam.url);
+  cam.isRtsp = rtsp;
+  if (rtsp) {
+    cam.url = maskRtspUrl(cam.url);
+  }
+  return cam;
+}
+
 router.get('/', (req, res) => {
-  const maskedCameras = fileStore.camerasRAM.map(camera => {
-    const cam = { ...camera };
-    if (cam.ptzPass) {
-      cam.ptzPass = '********';
-    }
-    return cam;
-  });
-  res.json(maskedCameras);
+  res.json(fileStore.camerasRAM.map(maskCameraForClient));
 });
 
-router.get('/stream/:id', (req, res) => {
+router.get('/go2rtc/status', (req, res) => {
+  res.json(getStatus());
+});
+
+router.get('/stream/:id', async (req, res) => {
   try {
     const id = String(req.params.id);
     const camera = fileStore.camerasRAM.find(c => c.id === id);
@@ -23,7 +43,7 @@ router.get('/stream/:id', (req, res) => {
       return res.status(404).send('Kamera nicht gefunden.');
     }
 
-    const streamUrl = camera.url;
+    let streamUrl = camera.url;
 
     // SSRF Check: Ensure the host is a private/local IP or hostname
     try {
@@ -40,6 +60,12 @@ router.get('/stream/:id', (req, res) => {
       }
     } catch(err) {
       return res.status(400).send('Ungültige Stream-URL.');
+    }
+
+    if (isRtspUrl(streamUrl)) {
+      await syncCameraStream(camera);
+      const endpoint = (camera.interval > 0 || req.query.snapshot === '1') ? 'frame.jpeg' : 'stream.mjpeg';
+      streamUrl = `http://${GO2RTC_HOST}:${GO2RTC_PORT}/api/${endpoint}?src=${encodeURIComponent(streamNameForCamera(camera.id))}`;
     }
 
     const http = require('http');
@@ -114,8 +140,8 @@ router.post('/', (req, res) => {
     const cleanId = String(id || Date.now());
     const cleanN = cleanName(name, 'Kamera');
     const cleanU = String(url || '').trim().slice(0, 800);
-    if (!/^https?:\/\//i.test(cleanU)) {
-      return res.status(400).json({ success: false, error: 'Ungültige Kamera-URL. Muss mit http:// oder https:// beginnen.' });
+    if (!/^(https?|rtsps?):\/\//i.test(cleanU)) {
+      return res.status(400).json({ success: false, error: 'Ungültige Kamera-URL. Muss mit http://, https:// oder rtsp:// beginnen.' });
     }
 
     // SSRF Check: Validate host of the saved camera URL
@@ -161,10 +187,15 @@ router.post('/', (req, res) => {
       finalPtzPass = existingCam ? (existingCam.ptzPass || '') : '';
     }
 
+    let finalUrl = cleanU;
+    if (index >= 0 && isRtspUrl(cleanU) && cleanU.includes(':****@')) {
+      finalUrl = camerasRAM[index].url;
+    }
+
     const camera = {
       id: cleanId,
       name: cleanN,
-      url: cleanU,
+      url: finalUrl,
       interval: cleanI,
       ptz: cleanPtz,
       ptzHost: cleanPtzHost,
@@ -181,22 +212,17 @@ router.post('/', (req, res) => {
 
     fileStore.saveCameras(camerasRAM);
 
-    const responseCamera = { ...camera };
-    if (responseCamera.ptzPass) {
-      responseCamera.ptzPass = '********';
+    if (isRtspUrl(camera.url)) {
+      syncCameraStream(camera).catch(() => {});
+    } else {
+      removeCameraStream(camera.id).catch(() => {});
     }
-    res.json({ success: true, camera: responseCamera });
+
+    res.json({ success: true, camera: maskCameraForClient(camera) });
 
     const io = req.app.get('io');
     if (io) {
-      const maskedCameras = camerasRAM.map(c => {
-        const cam = { ...c };
-        if (cam.ptzPass) {
-          cam.ptzPass = '********';
-        }
-        return cam;
-      });
-      io.emit('cameras-updated', maskedCameras);
+      io.emit('cameras-updated', camerasRAM.map(maskCameraForClient));
     }
   } catch(e) {
     res.status(500).json({ success: false, error: e.message });
@@ -347,11 +373,12 @@ router.delete('/:id', (req, res) => {
     if (index >= 0) {
       camerasRAM.splice(index, 1);
       fileStore.saveCameras(camerasRAM);
+      removeCameraStream(id).catch(() => {});
       res.json({ success: true });
 
       const io = req.app.get('io');
       if (io) {
-        io.emit('cameras-updated', camerasRAM);
+        io.emit('cameras-updated', camerasRAM.map(maskCameraForClient));
       }
     } else {
       res.status(404).json({ success: false, error: 'Kamera nicht gefunden.' });

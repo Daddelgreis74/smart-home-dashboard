@@ -3681,7 +3681,8 @@ body.theme-nordic .waste-alert-hazardous {
   to { transform: scale(1) translateY(0); }
 }
 
-.fullscreen-content img {
+.fullscreen-content img,
+.fullscreen-content video {
   width: 100%;
   height: 100%;
   object-fit: contain;

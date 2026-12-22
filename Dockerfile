@@ -1,4 +1,8 @@
+FROM alexxit/go2rtc:latest AS go2rtc
 FROM node:20-alpine
+
+# Eingebettete go2rtc-Binary für RTSP-Streaming (MSE/WebSocket ohne Transcoding)
+COPY --from=go2rtc /usr/local/bin/go2rtc /usr/local/bin/go2rtc
 
 # Setze Umgebungsvariablen für Produktion und Standardpfade
 ENV NODE_ENV=production
