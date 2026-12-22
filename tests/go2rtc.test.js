@@ -7,6 +7,7 @@ const {
   maskRtspUrl,
   streamNameForCamera
 } = require('../src/services/go2rtcService');
+const { sanitizeCameras } = require('../src/utils/validation');
 
 describe('go2rtc service & RTSP camera API', () => {
   let app;
@@ -100,5 +101,17 @@ describe('go2rtc service & RTSP camera API', () => {
 
     expect(typeof res.body.available).toBe('boolean');
     expect(typeof res.body.running).toBe('boolean');
+  });
+
+  test('sanitizeCameras preserves local rtsp/rtsps URLs and strips public rtsp URLs', () => {
+    const result = sanitizeCameras([
+      { id: 'c1', name: 'Local RTSP', url: 'rtsp://user:pass@192.168.178.50:554/stream1' },
+      { id: 'c2', name: 'Local RTSPS', url: 'rtsps://192.168.178.51:322/live' },
+      { id: 'c3', name: 'Public RTSP', url: 'rtsp://8.8.8.8:554/stream1' },
+      { id: 'c4', name: 'Local HTTP', url: 'http://192.168.178.52/mjpeg' }
+    ]);
+
+    expect(result.map((c) => c.id)).toEqual(['c1', 'c2', 'c4']);
+    expect(result[0].url).toBe('rtsp://user:pass@192.168.178.50:554/stream1');
   });
 });

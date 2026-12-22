@@ -60,7 +60,7 @@ function sanitizeCameras(value) {
     const id = String(cam?.id || Date.now() + Math.random().toString(36).substring(2, 7));
     const name = cleanName(cam?.name, 'Kamera');
     const url = String(cam?.url || '').trim().slice(0, 800);
-    if (!/^https?:\/\//i.test(url)) return acc;
+    if (!/^(https?|rtsps?):\/\//i.test(url)) return acc;
 
     // SSRF Check: Ensure saved URLs are private/local
     try {

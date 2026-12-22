@@ -73,6 +73,7 @@ function writeGo2rtcConfig() {
   const yaml = [
     'api:',
     `  listen: "${GO2RTC_HOST}:${GO2RTC_PORT}"`,
+    '  origin: "*"',
     'rtsp:',
     '  listen: ""',
     'webrtc:',
@@ -269,15 +270,23 @@ function attachGo2rtcWsProxy(server) {
     await syncCameraStream(camera);
 
     const streamName = streamNameForCamera(camera.id);
+    const upstreamHeaders = {
+      host: `${GO2RTC_HOST}:${GO2RTC_PORT}`,
+      connection: 'Upgrade',
+      upgrade: 'websocket',
+      'sec-websocket-version': req.headers['sec-websocket-version'] || '13',
+      'sec-websocket-key': req.headers['sec-websocket-key']
+    };
+    if (req.headers['sec-websocket-protocol']) {
+      upstreamHeaders['sec-websocket-protocol'] = req.headers['sec-websocket-protocol'];
+    }
+
     const upstreamReq = http.request({
       host: GO2RTC_HOST,
       port: GO2RTC_PORT,
       path: `/api/ws?src=${encodeURIComponent(streamName)}`,
       method: 'GET',
-      headers: {
-        ...req.headers,
-        host: `${GO2RTC_HOST}:${GO2RTC_PORT}`
-      }
+      headers: upstreamHeaders
     });
 
     upstreamReq.on('upgrade', (upstreamRes, upstreamSocket, upstreamHead) => {
@@ -308,14 +317,16 @@ function attachGo2rtcWsProxy(server) {
       socket.on('close', cleanup);
     });
 
-    upstreamReq.on('response', () => {
+    upstreamReq.on('response', (upstreamRes) => {
+      console.warn(`[go2rtc WS Proxy] Upstream rejected upgrade for ${streamName}: HTTP ${upstreamRes.statusCode}`);
       if (!socket.destroyed) {
         socket.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
         socket.destroy();
       }
     });
 
-    upstreamReq.on('error', () => {
+    upstreamReq.on('error', (err) => {
+      console.warn(`[go2rtc WS Proxy] Upstream error for ${streamName}:`, err.message);
       if (!socket.destroyed) {
         socket.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
         socket.destroy();
