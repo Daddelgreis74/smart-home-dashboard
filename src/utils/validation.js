@@ -82,8 +82,10 @@ function sanitizeCameras(value) {
     const ptzPort = Math.min(65535, Math.max(1, Number(cam?.ptzPort || 2020)));
     const ptzUser = String(cam?.ptzUser || '').trim().slice(0, 100);
     const ptzPass = String(cam?.ptzPass || '').slice(0, 200);
+    const privacy = cam?.privacy === true;
+    const privacyPin = String(cam?.privacyPin || '').trim().slice(0, 12);
 
-    acc.push({ id, name, url, interval, ptz, ptzHost, ptzPort, ptzUser, ptzPass });
+    acc.push({ id, name, url, interval, ptz, ptzHost, ptzPort, ptzUser, ptzPass, privacy, privacyPin });
     return acc;
   }, []);
 }

@@ -7,6 +7,123 @@ export let currentCameras = [];
 export let fullscreenInterval = null;
 export let fullscreenMsePlayer = null;
 let editingCameraId = null;
+let pendingPinCamera = null;
+let pendingPinOnSuccess = null;
+let enteredCameraPin = '';
+
+function renderPinDots() {
+  const dotsEl = document.getElementById('cameraPinDots');
+  if (!dotsEl) return;
+  dotsEl.innerHTML = '';
+  for (let i = 0; i < enteredCameraPin.length; i++) {
+    const dot = document.createElement('span');
+    dot.className = 'camera-pin-dot';
+    dotsEl.appendChild(dot);
+  }
+}
+
+function closeCameraPinModal() {
+  const overlay = document.getElementById('cameraPinOverlay');
+  if (overlay) overlay.setAttribute('hidden', '');
+  pendingPinCamera = null;
+  pendingPinOnSuccess = null;
+  enteredCameraPin = '';
+  renderPinDots();
+  const errEl = document.getElementById('cameraPinError');
+  if (errEl) errEl.textContent = '';
+}
+
+function openCameraPinModal(camera, onSuccess) {
+  const overlay = document.getElementById('cameraPinOverlay');
+  const titleEl = document.getElementById('cameraPinTitle');
+  const errEl = document.getElementById('cameraPinError');
+  if (!overlay) {
+    onSuccess();
+    return;
+  }
+  pendingPinCamera = camera;
+  pendingPinOnSuccess = onSuccess;
+  enteredCameraPin = '';
+  if (titleEl) titleEl.textContent = `${camera.name} entsperren`;
+  if (errEl) errEl.textContent = '';
+  renderPinDots();
+  overlay.removeAttribute('hidden');
+}
+
+async function submitCameraPin() {
+  if (!pendingPinCamera || !enteredCameraPin) return;
+  const errEl = document.getElementById('cameraPinError');
+  try {
+    const res = await fetch(`/api/cameras/unlock/${encodeURIComponent(pendingPinCamera.id)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: enteredCameraPin })
+    });
+    const data = await res.json();
+    if (res.ok && data && data.success) {
+      const cb = pendingPinOnSuccess;
+      closeCameraPinModal();
+      if (typeof cb === 'function') cb();
+    } else {
+      if (errEl) errEl.textContent = (data && data.error) ? data.error : 'Falsche PIN.';
+      enteredCameraPin = '';
+      renderPinDots();
+    }
+  } catch (err) {
+    if (errEl) errEl.textContent = 'Prüfung fehlgeschlagen.';
+  }
+}
+
+function openCameraFullscreen(c, streamProxyUrl, useMse) {
+  const overlay = document.getElementById('cameraFullscreenOverlay');
+  const fsImg = document.getElementById('fullscreenCameraImg');
+  const fsVideo = document.getElementById('fullscreenCameraVideo');
+  const fsTitle = document.getElementById('fullscreenCameraTitle');
+  const ptzControls = document.getElementById('cameraFullscreenPtzControls');
+
+  if (!overlay || !fsImg) return;
+  if (fullscreenInterval) {
+    clearInterval(fullscreenInterval);
+    fullscreenInterval = null;
+  }
+  if (fullscreenMsePlayer) {
+    fullscreenMsePlayer.stop();
+    fullscreenMsePlayer = null;
+  }
+
+  fsImg.dataset.cameraId = c.id;
+  if (fsTitle) fsTitle.textContent = c.name;
+  if (ptzControls) {
+    ptzControls.style.display = (c.ptz === true) ? 'flex' : 'none';
+  }
+
+  overlay.removeAttribute('hidden');
+
+  if (useMse && fsVideo) {
+    fsImg.style.display = 'none';
+    fsImg.src = '';
+    fsVideo.style.display = 'block';
+    fullscreenMsePlayer = createMsePlayer(fsVideo, c.id);
+  } else {
+    if (fsVideo) fsVideo.style.display = 'none';
+    fsImg.style.display = '';
+    fsImg.src = getTimestampedUrl(streamProxyUrl);
+
+    const refreshMs = c.interval > 0 ? (c.interval * 1000) : (240 * 1000);
+    fullscreenInterval = setInterval(() => {
+      fsImg.src = getTimestampedUrl(streamProxyUrl);
+    }, refreshMs);
+
+    fsImg.onerror = () => {
+      console.warn(`[Camera Fullscreen Error] Failed to load fullscreen for '${c.name}'.`);
+      setTimeout(() => {
+        if (!overlay.hasAttribute('hidden')) {
+          fsImg.src = getTimestampedUrl(streamProxyUrl);
+        }
+      }, 3000);
+    };
+  }
+}
 
 function resetCameraForm() {
   const nameInput = document.getElementById('cameraManName');
@@ -18,6 +135,9 @@ function resetCameraForm() {
   const ptzPortInput = document.getElementById('cameraManPtzPort');
   const ptzUserInput = document.getElementById('cameraManPtzUser');
   const ptzPassInput = document.getElementById('cameraManPtzPass');
+  const privacyCheckbox = document.getElementById('cameraManPrivacy');
+  const privacyPinBox = document.getElementById('cameraManPrivacyPinBox');
+  const privacyPinInput = document.getElementById('cameraManPrivacyPin');
   const addBtn = document.getElementById('addCameraBtn');
   const cancelBtn = document.getElementById('cancelEditCameraBtn');
 
@@ -31,6 +151,9 @@ function resetCameraForm() {
   if (ptzPortInput) ptzPortInput.value = '2020';
   if (ptzUserInput) ptzUserInput.value = '';
   if (ptzPassInput) ptzPassInput.value = '';
+  if (privacyCheckbox) privacyCheckbox.checked = false;
+  if (privacyPinBox) privacyPinBox.style.display = 'none';
+  if (privacyPinInput) privacyPinInput.value = '';
   if (cancelBtn) cancelBtn.style.display = 'none';
   if (addBtn) {
     const lang = Config.get('dashboard_lang', 'de');
@@ -54,6 +177,9 @@ export function editCamera(id) {
   const ptzPortInput = document.getElementById('cameraManPtzPort');
   const ptzUserInput = document.getElementById('cameraManPtzUser');
   const ptzPassInput = document.getElementById('cameraManPtzPass');
+  const privacyCheckbox = document.getElementById('cameraManPrivacy');
+  const privacyPinBox = document.getElementById('cameraManPrivacyPinBox');
+  const privacyPinInput = document.getElementById('cameraManPrivacyPin');
   const addBtn = document.getElementById('addCameraBtn');
   const cancelBtn = document.getElementById('cancelEditCameraBtn');
 
@@ -67,6 +193,9 @@ export function editCamera(id) {
   if (ptzPortInput) ptzPortInput.value = String(cam.ptzPort || 2020);
   if (ptzUserInput) ptzUserInput.value = cam.ptzUser || '';
   if (ptzPassInput) ptzPassInput.value = cam.ptzPass || '';
+  if (privacyCheckbox) privacyCheckbox.checked = cam.privacy === true;
+  if (privacyPinBox) privacyPinBox.style.display = cam.privacy === true ? 'flex' : 'none';
+  if (privacyPinInput) privacyPinInput.value = cam.privacyPin || '';
   if (addBtn) addBtn.innerHTML = '<i class="fas fa-save"></i> <span>Änderungen speichern</span>';
   if (cancelBtn) cancelBtn.style.display = 'inline-flex';
   if (nameInput) {
@@ -248,6 +377,8 @@ export async function initCameraWidget(socket) {
   const cancelBtn = document.getElementById('cancelEditCameraBtn');
   const ptzCheckbox = document.getElementById('cameraManPtz');
   const ptzCreds = document.getElementById('cameraManPtzCreds');
+  const privacyCheckbox = document.getElementById('cameraManPrivacy');
+  const privacyPinBox = document.getElementById('cameraManPrivacyPinBox');
 
   if (cancelBtn) {
     cancelBtn.addEventListener('click', resetCameraForm);
@@ -257,6 +388,13 @@ export async function initCameraWidget(socket) {
   if (ptzCheckbox && ptzCreds) {
     ptzCheckbox.addEventListener('change', () => {
       ptzCreds.style.display = ptzCheckbox.checked ? 'flex' : 'none';
+    });
+  }
+
+  // Privatsphäre-PIN ein-/ausblenden
+  if (privacyCheckbox && privacyPinBox) {
+    privacyCheckbox.addEventListener('change', () => {
+      privacyPinBox.style.display = privacyCheckbox.checked ? 'flex' : 'none';
     });
   }
 
@@ -270,6 +408,7 @@ export async function initCameraWidget(socket) {
       const ptzPortInput = document.getElementById('cameraManPtzPort');
       const ptzUserInput = document.getElementById('cameraManPtzUser');
       const ptzPassInput = document.getElementById('cameraManPtzPass');
+      const privacyPinInput = document.getElementById('cameraManPrivacyPin');
 
       if (!nameInput || !urlInput) return;
 
@@ -281,9 +420,16 @@ export async function initCameraWidget(socket) {
       const ptzPort = ptzPortInput ? (Number(ptzPortInput.value) || 2020) : 2020;
       const ptzUser = ptzUserInput ? ptzUserInput.value.trim() : '';
       const ptzPass = ptzPassInput ? ptzPassInput.value : '';
+      const privacy = privacyCheckbox ? privacyCheckbox.checked : false;
+      const privacyPin = privacyPinInput ? privacyPinInput.value.trim() : '';
 
       if (!name || !url) {
         alert(getLangText('enterCamera'));
+        return;
+      }
+
+      if (privacy && !privacyPin) {
+        alert('Bitte eine PIN für den Privatsphäre-Modus eingeben.');
         return;
       }
 
@@ -297,7 +443,9 @@ export async function initCameraWidget(socket) {
           ptzHost,
           ptzPort,
           ptzUser,
-          ptzPass
+          ptzPass,
+          privacy,
+          privacyPin
         };
         const res = await fetch('/api/cameras', {
           method: 'POST',
@@ -351,6 +499,51 @@ export async function initCameraWidget(socket) {
       }
     });
   }
+
+  // 2b. Privacy PIN-Pad Handler
+  const pinOverlay = document.getElementById('cameraPinOverlay');
+  const closePinBtn = document.getElementById('closeCameraPinOverlay');
+  const pinPad = document.getElementById('cameraPinPad');
+
+  if (closePinBtn && pinOverlay) {
+    closePinBtn.addEventListener('click', closeCameraPinModal);
+    pinOverlay.addEventListener('click', (e) => {
+      if (e.target === pinOverlay) closeCameraPinModal();
+    });
+  }
+  if (pinPad) {
+    pinPad.addEventListener('click', (e) => {
+      const btn = e.target.closest('.camera-pin-key');
+      if (!btn) return;
+      const key = btn.dataset.key;
+      const errEl = document.getElementById('cameraPinError');
+      if (errEl) errEl.textContent = '';
+      if (key === 'back') {
+        enteredCameraPin = enteredCameraPin.slice(0, -1);
+        renderPinDots();
+      } else if (key === 'submit') {
+        submitCameraPin();
+      } else if (/^\d$/.test(key) && enteredCameraPin.length < 12) {
+        enteredCameraPin += key;
+        renderPinDots();
+      }
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (!pinOverlay || pinOverlay.hasAttribute('hidden')) return;
+    if (/^\d$/.test(e.key) && enteredCameraPin.length < 12) {
+      enteredCameraPin += e.key;
+      renderPinDots();
+    } else if (e.key === 'Backspace') {
+      enteredCameraPin = enteredCameraPin.slice(0, -1);
+      renderPinDots();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      submitCameraPin();
+    } else if (e.key === 'Escape') {
+      closeCameraPinModal();
+    }
+  });
 
   // 3. PTZ Steuerungs-Buttons Initialisierung
   let ptzBusy = false;
@@ -458,12 +651,14 @@ export function renderCameraSettings(cameras) {
     else if (c.interval > 1) modeText = isCameraRtsp(c) ? `RTSP Snapshot: ${c.interval}s` : `Aktualisierung: ${c.interval}s`;
 
     const ptzBadge = c.ptz ? '<span style="font-size: 8.5px; background: rgba(0,240,255,0.15); color: var(--primary); padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(0,240,255,0.3); font-weight: 600; width: fit-content;">ONVIF PTZ</span>' : '';
+    const privacyBadge = c.privacy ? '<span style="font-size: 8.5px; background: rgba(245,158,11,0.16); color: #fbbf24; padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(245,158,11,0.35); font-weight: 600; width: fit-content;"><i class="fas fa-lock"></i> Privat</span>' : '';
 
     row.innerHTML = `
       <div style="display: flex; flex-direction: column; text-align: left; gap: 3px;">
         <div style="display: flex; align-items: center; gap: 6px;">
           <span class="t-name" style="font-weight: 700;">${c.name}</span>
           ${ptzBadge}
+          ${privacyBadge}
         </div>
         <span class="t-ip" style="font-size: 9px; color: var(--text-muted); word-break: break-all; max-width: 250px;">${c.url.substring(0, 50)}${c.url.length > 50 ? '...' : ''}</span>
         <span style="font-size: 9px; color: var(--primary); font-weight: 600;">${modeText}</span>
@@ -520,7 +715,7 @@ export function renderCameraWidget(cameras) {
 
   cameras.forEach(c => {
     const card = document.createElement('div');
-    card.className = 'camera-card';
+    card.className = c.privacy ? 'camera-card camera-private' : 'camera-card';
     card.style.cssText = 'position: relative; border-radius: 12px; overflow: hidden; background: rgba(0,0,0,0.4); aspect-ratio: 16/9; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all var(--transition); border: 1px solid rgba(255,255,255,0.06);';
     
     const streamProxyUrl = `/api/cameras/stream/${c.id}`;
@@ -556,58 +751,18 @@ export function renderCameraWidget(cameras) {
 
     card.append(mediaEl, liveDot, nameBadge);
 
+    if (c.privacy) {
+      const privOverlay = document.createElement('div');
+      privOverlay.className = 'camera-privacy-overlay';
+      privOverlay.innerHTML = '<div class="camera-privacy-pill"><i class="fas fa-lock"></i><span>Privat</span></div>';
+      card.appendChild(privOverlay);
+    }
+
     card.addEventListener('click', () => {
-      const overlay = document.getElementById('cameraFullscreenOverlay');
-      const fsImg = document.getElementById('fullscreenCameraImg');
-      const fsVideo = document.getElementById('fullscreenCameraVideo');
-      const fsTitle = document.getElementById('fullscreenCameraTitle');
-      const ptzControls = document.getElementById('cameraFullscreenPtzControls');
-
-      if (overlay && fsImg) {
-        if (fullscreenInterval) {
-          clearInterval(fullscreenInterval);
-          fullscreenInterval = null;
-        }
-        if (fullscreenMsePlayer) {
-          fullscreenMsePlayer.stop();
-          fullscreenMsePlayer = null;
-        }
-
-        // Always set cameraId on fsImg so PTZ controls work for both HTTP and RTSP cameras
-        fsImg.dataset.cameraId = c.id;
-        if (fsTitle) fsTitle.textContent = c.name;
-
-        // PTZ-Steuerkreuz NUR einblenden, wenn die Kamera als PTZ konfiguriert ist
-        if (ptzControls) {
-          ptzControls.style.display = (c.ptz === true) ? 'flex' : 'none';
-        }
-
-        overlay.removeAttribute('hidden');
-
-        if (useMse && fsVideo) {
-          fsImg.style.display = 'none';
-          fsImg.src = '';
-          fsVideo.style.display = 'block';
-          fullscreenMsePlayer = createMsePlayer(fsVideo, c.id);
-        } else {
-          if (fsVideo) fsVideo.style.display = 'none';
-          fsImg.style.display = '';
-          fsImg.src = getTimestampedUrl(streamProxyUrl);
-
-          const refreshMs = c.interval > 0 ? (c.interval * 1000) : (240 * 1000);
-          fullscreenInterval = setInterval(() => {
-            fsImg.src = getTimestampedUrl(streamProxyUrl);
-          }, refreshMs);
-
-          fsImg.onerror = () => {
-            console.warn(`[Camera Fullscreen Error] Failed to load fullscreen for '${c.name}'.`);
-            setTimeout(() => {
-              if (!overlay.hasAttribute('hidden')) {
-                fsImg.src = getTimestampedUrl(streamProxyUrl);
-              }
-            }, 3000);
-          };
-        }
+      if (c.privacy) {
+        openCameraPinModal(c, () => openCameraFullscreen(c, streamProxyUrl, useMse));
+      } else {
+        openCameraFullscreen(c, streamProxyUrl, useMse);
       }
     });
 

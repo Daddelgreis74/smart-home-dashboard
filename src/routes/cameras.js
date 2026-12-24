@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const fileStore = require('../utils/fileStore');
 const { cleanName } = require('../utils/validation');
 const {
@@ -19,6 +20,9 @@ function maskCameraForClient(camera) {
   if (cam.ptzPass) {
     cam.ptzPass = '********';
   }
+  cam.privacy = cam.privacy === true;
+  cam.hasPrivacyPin = Boolean(cam.privacyPin);
+  cam.privacyPin = cam.privacyPin ? '********' : '';
   const rtsp = isRtspUrl(cam.url);
   cam.isRtsp = rtsp;
   if (rtsp) {
@@ -136,7 +140,7 @@ router.get('/stream/:id', async (req, res) => {
 
 router.post('/', (req, res) => {
   try {
-    const { id, name, url, interval, ptz, ptzHost, ptzPort, ptzUser, ptzPass } = req.body;
+    const { id, name, url, interval, ptz, ptzHost, ptzPort, ptzUser, ptzPass, privacy, privacyPin } = req.body;
     const cleanId = String(id || Date.now());
     const cleanN = cleanName(name, 'Kamera');
     const cleanU = String(url || '').trim().slice(0, 800);
@@ -187,6 +191,16 @@ router.post('/', (req, res) => {
       finalPtzPass = existingCam ? (existingCam.ptzPass || '') : '';
     }
 
+    const cleanPrivacy = privacy === true;
+    let finalPrivacyPin = String(privacyPin || '').trim().slice(0, 12);
+    if (finalPrivacyPin === '********') {
+      const existingCam = index >= 0 ? camerasRAM[index] : null;
+      finalPrivacyPin = existingCam ? (existingCam.privacyPin || '') : '';
+    }
+    if (cleanPrivacy && !finalPrivacyPin) {
+      return res.status(400).json({ success: false, error: 'Bitte eine PIN für den Privatsphäre-Modus festlegen.' });
+    }
+
     let finalUrl = cleanU;
     if (index >= 0 && isRtspUrl(cleanU) && cleanU.includes(':****@')) {
       finalUrl = camerasRAM[index].url;
@@ -201,7 +215,9 @@ router.post('/', (req, res) => {
       ptzHost: cleanPtzHost,
       ptzPort: cleanPtzPort,
       ptzUser: cleanPtzUser,
-      ptzPass: finalPtzPass
+      ptzPass: finalPtzPass,
+      privacy: cleanPrivacy,
+      privacyPin: cleanPrivacy ? finalPrivacyPin : ''
     };
 
     if (index >= 0) {
@@ -226,6 +242,33 @@ router.post('/', (req, res) => {
     }
   } catch(e) {
     res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+router.post('/unlock/:id', (req, res) => {
+  try {
+    const id = String(req.params.id);
+    const camera = fileStore.camerasRAM.find(c => c.id === id);
+    if (!camera) {
+      return res.status(404).json({ success: false, error: 'Kamera nicht gefunden.' });
+    }
+
+    if (!camera.privacy || !camera.privacyPin) {
+      return res.json({ success: true });
+    }
+
+    const providedBuf = Buffer.from(String(req.body?.pin || '').trim(), 'utf8');
+    const expectedBuf = Buffer.from(String(camera.privacyPin), 'utf8');
+    const isMatch = providedBuf.length === expectedBuf.length &&
+                    crypto.timingSafeEqual(providedBuf, expectedBuf);
+
+    if (!isMatch) {
+      return res.status(403).json({ success: false, error: 'Falsche PIN.' });
+    }
+
+    return res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 

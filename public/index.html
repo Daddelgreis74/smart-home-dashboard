@@ -10,7 +10,7 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="icon" href="icon.png" type="image/png">
   <link rel="apple-touch-icon" href="icon.png">
-  <link rel="stylesheet" href="styles.css?v=3.26.5">
+  <link rel="stylesheet" href="styles.css?v=3.27.0">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <script defer src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
   <script defer src="translations.js"></script>
@@ -423,6 +423,13 @@
                       <input type="text" id="cameraManPtzUser" data-i18n="camera_ptz_user_placeholder" placeholder="ONVIF Benutzername (Kamera-Konto)">
                       <input type="password" id="cameraManPtzPass" data-i18n="camera_ptz_pass_placeholder" placeholder="ONVIF Passwort">
                     </div>
+                    <label class="checkbox-container" style="margin-top: 5px; display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none;">
+                      <input type="checkbox" id="cameraManPrivacy" style="cursor: pointer; width: 16px; height: 16px;">
+                      <span style="font-size: 11px; color: var(--text-color);">Privatsphäre-Modus (PIN-Schutz)</span>
+                    </label>
+                    <div id="cameraManPrivacyPinBox" style="display: none; flex-direction: column; gap: 8px; margin-top: 5px;">
+                      <input type="password" id="cameraManPrivacyPin" inputmode="numeric" maxlength="12" placeholder="PIN für diese Kamera (z.B. 1234)">
+                    </div>
                     <div style="display: flex; gap: 8px; margin-top: 5px;">
                       <button class="btn" id="addCameraBtn" style="flex: 1; margin: 0;"><i class="fas fa-plus"></i> <span data-i18n="camera_add_btn">Kamera hinzufügen</span></button>
                       <button class="btn" id="cancelEditCameraBtn" style="display: none; margin: 0; background: rgba(148,163,184,0.2);"><i class="fas fa-times"></i> Abbrechen</button>
@@ -441,15 +448,13 @@
                     <i class="fas fa-question-circle"></i> <span data-i18n="camera_guide_title">Anleitung: Kamera einbinden</span> <i class="fas fa-chevron-down" style="font-size: 9px; margin-left: auto;"></i>
                   </span>
                   <div id="cameraHelpText" style="margin-top: 8px; font-size: 10px; color: var(--text-muted); line-height: 1.4; display: flex; flex-direction: column; gap: 6px;" hidden>
-                    <p><strong>Unterstützte Formate:</strong> Dieser Monitor unterstützt Web-Adressen (<code>http://</code>, <code>https://</code>) für <strong>MJPEG-Streams / JPEG-Schnappschüsse</strong> sowie direkte <strong>RTSP-Streams</strong> (<code>rtsp://</code>) über das integrierte <strong>go2rtc</strong>.</p>
-                    <p><strong>So findest du die richtige URL:</strong></p>
+                    <p><strong>Unterstützte Formate:</strong> Direkte <strong>RTSP-Streams</strong> (<code>rtsp://</code> / <code>rtsps://</code> über das integrierte <strong>go2rtc</strong>) sowie <strong>HTTP/HTTPS</strong> für <strong>MJPEG-Streams</strong> oder <strong>JPEG-Schnappschüsse</strong>.</p>
                     <ul style="padding-left: 12px; margin: 0; display: flex; flex-direction: column; gap: 4px; list-style-type: disc;">
-                      <li><strong>IP-Überwachungskameras:</strong> Binde die Kamera über die Hersteller-App in dein Heim-WLAN (Fritz!Box) ein. Viele Kameras bieten einen direkten MJPEG/JPEG-Pfad (z.B. <code>http://192.168.178.50/snapshot.jpg</code>).</li>
-                      <li><strong>Smartphone als Testkamera:</strong> Lade eine kostenlose App wie <i>IP Webcam</i> (Android) oder <i>Live-Reporter</i> (iOS) herunter. Starte den Server in der App. Du erhältst sofort eine funktionierende MJPEG-URL (z.B. <code>http://192.168.178.60:8080/video</code>) zum direkten Testen!</li>
-                      <li><strong>ESP32-Cam:</strong> Perfekt für Bastler. Nutze die Standard-Webstream-URL (z.B. <code>http://192.168.178.70/stream</code>).</li>
-                      <li><strong>Action-Kameras (wie GoPros / Jadfezy):</strong> Diese senden meistens nur ihr eigenes WLAN-Signal (AP-Modus). Verbinde sie per USB-Kabel mit dem Server und wähle <b>„PC-Kamera / Webcam“</b>. Streame das Bild dann über eine Software wie <i>mjpg-streamer</i> ins Heimnetz.</li>
+                      <li><strong>IP-Kameras per RTSP (empfohlen):</strong> Einfach direkt die RTSP-Adresse eintragen (z.B. <code>rtsp://benutzer:passwort@192.168.178.50:554/stream1</code>). H.264-Streams laufen ohne Transcoding direkt im Browser.</li>
+                      <li><strong>MJPEG / Snapshot / ESP32-Cam:</strong> Web-Adressen wie <code>http://192.168.178.70/stream</code> oder <code>http://192.168.178.50/snapshot.jpg</code> (optional mit Aktualisierungs-Intervall).</li>
+                      <li><strong>ONVIF PTZ &amp; Privatsphäre:</strong> PTZ-Kameras lassen sich im Vollbild steuern. Mit dem <strong>Privatsphäre-Modus</strong> bleibt die Vorschau verpixelt und öffnet sich erst nach PIN-Eingabe.</li>
                     </ul>
-                    <p style="margin-top: 4px; font-style: italic; border-left: 2px solid var(--accent-blue); padding-left: 6px; margin-bottom: 0;"><b>Hinweis zu RTSP:</b> Reine Sicherheitskameras streamen oft nur in RTSP. Da Webbrowser RTSP nicht nativ anzeigen können, muss dieser Stream auf deinem Server zuvor per Software (z.B. <i>go2rtc</i> oder <i>ffmpeg</i>) in einen MJPEG-Stream umgewandelt werden.</p>
+                    <p style="margin-top: 4px; font-style: italic; border-left: 2px solid var(--accent-blue); padding-left: 6px; margin-bottom: 0;"><b>Hinweis:</b> Aus Sicherheitsgründen werden nur lokale Netzwerkadressen (z.B. <code>192.168.x.x</code>, <code>.local</code>, <code>.fritz.box</code>) akzeptiert. Zugangsdaten bleiben serverseitig geschützt.</p>
                   </div>
                 </div>
               </div>
@@ -1006,6 +1011,34 @@
     </div>
   </div>
 
+  <!-- Camera Privacy PIN Overlay -->
+  <div class="camera-pin-overlay" id="cameraPinOverlay" hidden>
+    <div class="camera-pin-modal">
+      <button class="camera-pin-close" id="closeCameraPinOverlay" aria-label="Schließen"><i class="fas fa-times"></i></button>
+      <div class="camera-pin-header">
+        <div class="camera-pin-icon"><i class="fas fa-lock"></i></div>
+        <h3 id="cameraPinTitle">Kamera entsperren</h3>
+        <p>Bitte PIN eingeben</p>
+      </div>
+      <div class="camera-pin-dots" id="cameraPinDots"></div>
+      <div class="camera-pin-error" id="cameraPinError"></div>
+      <div class="camera-pin-pad" id="cameraPinPad">
+        <button type="button" class="camera-pin-key" data-key="1">1</button>
+        <button type="button" class="camera-pin-key" data-key="2">2</button>
+        <button type="button" class="camera-pin-key" data-key="3">3</button>
+        <button type="button" class="camera-pin-key" data-key="4">4</button>
+        <button type="button" class="camera-pin-key" data-key="5">5</button>
+        <button type="button" class="camera-pin-key" data-key="6">6</button>
+        <button type="button" class="camera-pin-key" data-key="7">7</button>
+        <button type="button" class="camera-pin-key" data-key="8">8</button>
+        <button type="button" class="camera-pin-key" data-key="9">9</button>
+        <button type="button" class="camera-pin-key camera-pin-action" data-key="back" aria-label="Löschen"><i class="fas fa-backspace"></i></button>
+        <button type="button" class="camera-pin-key" data-key="0">0</button>
+        <button type="button" class="camera-pin-key camera-pin-submit" data-key="submit" aria-label="Entsperren"><i class="fas fa-check"></i></button>
+      </div>
+    </div>
+  </div>
+
   <!-- FRITZ!Box Radio Selection Overlay -->
   <div class="radio-fullscreen-overlay" id="fritzRadioOverlay" hidden>
     <button class="close-fullscreen-btn" id="closeFritzRadio" aria-label="Auswahl schließen"><i class="fas fa-times"></i></button>
@@ -1196,6 +1229,6 @@
 
   <script defer src="/socket.io/socket.io.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
-  <script type="module" src="app.js?v=3.26.5"></script></script></script></script></script></script></script>
+  <script type="module" src="app.js?v=3.27.0"></script></script></script></script></script></script></script></script>
 </body>
 </html>
