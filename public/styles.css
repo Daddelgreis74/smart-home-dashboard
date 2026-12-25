@@ -3620,7 +3620,7 @@ body.theme-nordic .waste-alert-hazardous {
   font-style: italic;
 }
 
-.camera-card:hover .camera-feed-img {
+.camera-card:not(.camera-private):hover .camera-feed-img {
   filter: brightness(1.15) contrast(1.05);
 }
 
@@ -3696,7 +3696,8 @@ body.theme-nordic .waste-alert-hazardous {
 /* Camera Privacy Mode & Touch PIN Pad */
 .camera-card.camera-private .camera-feed-img,
 .camera-card.camera-private .camera-feed-video {
-  filter: blur(22px) scale(1.08);
+  filter: blur(32px) brightness(0.6) !important;
+  transform: scale(1.12);
 }
 
 .camera-privacy-overlay {
@@ -3705,7 +3706,9 @@ body.theme-nordic .waste-alert-hazardous {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(15, 23, 42, 0.35);
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
   pointer-events: none;
   z-index: 3;
 }

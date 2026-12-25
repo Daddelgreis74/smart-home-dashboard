@@ -7,8 +7,8 @@ import { initSensorWidget, renderSensorSettings, refreshSensorWidget } from './j
 import { initSystemBargraph } from './js/modules/system.js';
 import { initTasmota } from './js/modules/tasmota.js';
 import { initFritzbox } from './js/modules/fritzbox.js';
-import { initPresence } from './js/modules/presence.js?v=3.27.0';
-import { initCameraWidget } from './js/modules/cameras.js?v=3.27.0';
+import { initPresence } from './js/modules/presence.js?v=3.27.1';
+import { initCameraWidget } from './js/modules/cameras.js?v=3.27.1';
 import { initTimer } from './js/modules/timer.js';
 import { initNote, setNoteTheme } from './js/modules/note.js';
 // Global Socket.io instance
