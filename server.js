@@ -32,7 +32,7 @@ try {
   if (fs.existsSync(indexPath)) {
     let html = fs.readFileSync(indexPath, 'utf8');
     const { version } = require('./package.json');
-    cachedIndexHtml = html.replace(/\?v=[^"'&\s]+/g, `?v=${version}`);
+    cachedIndexHtml = html.replace(/\?v=[^"'&\s]+/g, `?v=${version}-${Date.now()}`);
   }
 } catch (err) {
   console.error('[Server] Fehler beim Cachen von index.html beim Start:', err.message);
@@ -69,7 +69,7 @@ app.use(compression());
 app.use(express.static('public', {
   maxAge: '7d',
   setHeaders: (res, filePath) => {
-    if (filePath.endsWith('.html')) {
+    if (filePath.endsWith('.html') || filePath.endsWith('.js') || filePath.endsWith('.css')) {
       res.setHeader('Cache-Control', 'no-cache');
     }
   }

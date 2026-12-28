@@ -4542,12 +4542,23 @@ body.theme-jarvis .radio-select option {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 10px 14px;
   background: rgba(0, 0, 0, 0.2);
   border-radius: var(--radius-md);
   border: 1px solid var(--panel-border);
   border-left: 4px solid var(--primary); /* Neon green/teal aurora style border-left */
   transition: all 0.2s ease;
+}
+
+.calendar-item-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
 .calendar-item:hover {
@@ -4640,6 +4651,286 @@ body.theme-jarvis .radio-select option {
   font-size: 13px;
   font-style: italic;
   text-align: center;
+}
+
+.calendar-item-header {
+  flex-wrap: wrap;
+}
+
+.calendar-item-allday {
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+}
+
+.calendar-ics-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--cal-color, #38bdf8);
+  background: color-mix(in srgb, var(--cal-color, #38bdf8) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cal-color, #38bdf8) 40%, transparent);
+  letter-spacing: 0.2px;
+  max-width: 120px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.calendar-icon-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+  gap: 8px;
+}
+
+.calendar-icon-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 4px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.1;
+}
+
+.calendar-icon-option img {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  object-fit: cover;
+  display: block;
+}
+
+.calendar-icon-option:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: var(--text-main);
+}
+
+.calendar-icon-option.active {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: #38bdf8;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
+  color: var(--text-main);
+}
+
+.ics-color-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ics-color-picker-row input[type="color"] {
+  width: 40px;
+  height: 32px;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--panel-border);
+  background: rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+
+.ics-color-swatches {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ics-color-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.ics-color-swatch:hover {
+  transform: scale(1.1);
+}
+
+.ics-color-swatch.active {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.55);
+}
+
+.ics-calendars-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ics-cal-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm);
+}
+
+.ics-cal-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ics-cal-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.ics-cal-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ics-cal-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ics-cal-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.ics-cal-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ics-cal-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ics-cal-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ics-cal-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--panel-border);
+  color: var(--text-main);
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease;
+}
+
+.ics-cal-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.ics-cal-btn.danger {
+  color: #ef4444;
+}
+
+.ics-cal-btn.danger:hover {
+  background: rgba(239, 68, 68, 0.18);
+}
+
+body.theme-light .calendar-icon-option {
+  background: rgba(15, 23, 42, 0.04);
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #475569;
+}
+
+body.theme-light .calendar-icon-option.active {
+  background: rgba(14, 165, 233, 0.12);
+  border-color: #0284c7;
+  color: #0f172a;
+}
+
+body.theme-light .ics-cal-row {
+  background: rgba(15, 23, 42, 0.04);
+  border-color: rgba(15, 23, 42, 0.1);
+}
+
+body.theme-light .ics-cal-btn {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #1e293b;
+}
+
+body.theme-light .ics-color-swatch.active {
+  border-color: #0f172a;
+}
+
+body.theme-light .calendar-item {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+}
+
+body.theme-light .calendar-item:hover {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+body.theme-light .calendar-item-time,
+body.theme-light .calendar-item-allday {
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.14);
+}
+
+body.theme-light .calendar-item-date {
+  color: #475569;
+  font-weight: 600;
+}
+
+body.theme-light .calendar-item-title {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+body.theme-light .calendar-item-desc {
+  color: #475569;
+}
+
+body.theme-light .calendar-ics-badge {
+  color: color-mix(in srgb, var(--cal-color, #0284c7) 58%, #0f172a);
+  background: color-mix(in srgb, var(--cal-color, #0284c7) 16%, #ffffff);
+  border-color: color-mix(in srgb, var(--cal-color, #0284c7) 42%, transparent);
+}
+
+body.theme-light .calendar-item-icon {
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
 }
 
 /* Toast styling for custom calendar reminders */

@@ -338,6 +338,64 @@
                   </select>
                 </div>
               </div>
+
+              <!-- 6b. ICS-KALENDER IMPORT -->
+              <div class="setting-section">
+                <h3 class="section-title"><i class="fas fa-calendar-alt"></i> <span>ICS-Kalender</span></h3>
+                <p class="setting-hint" style="margin-bottom: 12px; font-size: 0.85rem; color: var(--text-muted);">
+                  Importiere eigene <code>.ics</code>-Kalender (z. B. Familie, Feiertage, Schule) mit eigenem Titel, Farbe und 3D-Icon. Angezeigt werden kommende Termine der nächsten 30 Tage.
+                </p>
+                <input type="hidden" id="icsCalEditId" value="">
+                <div style="display: flex; flex-direction: column; gap: 10px;">
+                  <div class="input-group">
+                    <label class="setting-sub-label" for="icsCalTitle">Kalender-Titel:</label>
+                    <input type="text" id="icsCalTitle" placeholder="z. B. Familie, Feiertage, Schule" maxlength="60" style="width: 100%; padding: 10px 12px; border-radius: var(--radius-sm);">
+                  </div>
+
+                  <div class="input-group">
+                    <label class="setting-sub-label">Farbe:</label>
+                    <div class="ics-color-picker-row">
+                      <input type="color" id="icsCalColor" value="#38bdf8" title="Eigene Farbe wählen">
+                      <div class="ics-color-swatches" id="icsCalColorSwatches">
+                        <button type="button" class="ics-color-swatch active" data-color="#38bdf8" style="background:#38bdf8;" title="Himmelblau"></button>
+                        <button type="button" class="ics-color-swatch" data-color="#22c55e" style="background:#22c55e;" title="Grün"></button>
+                        <button type="button" class="ics-color-swatch" data-color="#f59e0b" style="background:#f59e0b;" title="Amber"></button>
+                        <button type="button" class="ics-color-swatch" data-color="#ec4899" style="background:#ec4899;" title="Pink"></button>
+                        <button type="button" class="ics-color-swatch" data-color="#a855f7" style="background:#a855f7;" title="Violett"></button>
+                        <button type="button" class="ics-color-swatch" data-color="#ef4444" style="background:#ef4444;" title="Rot"></button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="input-group">
+                    <label class="setting-sub-label">3D-Icon:</label>
+                    <input type="hidden" id="icsCalIcon" value="calendar">
+                    <div class="calendar-icon-picker" id="icsCalIconPicker"></div>
+                  </div>
+
+                  <div class="input-group">
+                    <label class="setting-sub-label" for="icsCalFile">.ics-Datei:</label>
+                    <input type="file" id="icsCalFile" accept=".ics,text/calendar" style="width: 100%; padding: 8px; border-radius: var(--radius-sm);">
+                    <small id="icsCalFileHint" style="display:none; color: var(--text-muted); margin-top: 4px;">Leer lassen, um die bestehende .ics-Datei zu behalten.</small>
+                  </div>
+
+                  <div class="input-group" style="display: flex; align-items: center; gap: 10px;">
+                    <input type="checkbox" id="icsCalRemind" style="width: 18px; height: 18px; accent-color: var(--primary); cursor: pointer;">
+                    <label for="icsCalRemind" style="cursor: pointer; font-size: 0.88rem; user-select: none;">
+                      🔔 Erinnerungen für Termine mit Uhrzeit aktivieren
+                    </label>
+                  </div>
+
+                  <div style="display: flex; gap: 8px; margin-top: 4px;">
+                    <button type="button" class="btn btn-primary" id="saveIcsCalBtn" style="flex: 1;">
+                      <i class="fas fa-plus"></i> ICS-Kalender hinzufügen
+                    </button>
+                    <button type="button" class="btn" id="cancelEditIcsCalBtn" hidden>Abbrechen</button>
+                  </div>
+                </div>
+
+                <div class="ics-calendars-list" id="icsCalendarsList" style="margin-top: 16px;"></div>
+              </div>
             </div>
 
             <!-- TAB: ANWESENHEIT -->
@@ -1120,6 +1178,11 @@
         <div class="input-group" style="display: flex; flex-direction: column; gap: 6px;">
           <label class="setting-sub-label" for="apptDesc" data-i18n="calendar_label_desc">Beschreibung (optional)</label>
           <input type="text" id="apptDesc" placeholder="Details zum Termin..." style="width: 100%; padding: 10px 12px; background: rgba(0,0,0,0.3); border: 1px solid var(--panel-border); border-radius: var(--radius-sm); color: #fff;">
+        </div>
+        <div class="input-group" style="display: flex; flex-direction: column; gap: 6px;">
+          <label class="setting-sub-label">3D-Icon</label>
+          <input type="hidden" id="apptIcon" value="calendar">
+          <div class="calendar-icon-picker" id="apptIconPicker"></div>
         </div>
         <div class="input-group" style="display: flex; align-items: center; gap: 10px; margin-top: 5px;">
           <input type="checkbox" id="apptRemind" style="width: 18px; height: 18px; accent-color: var(--primary); cursor: pointer;">

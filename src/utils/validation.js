@@ -1,3 +1,27 @@
+const ALLOWED_CALENDAR_ICONS = [
+  'calendar',
+  'family',
+  'birthday',
+  'holiday',
+  'school',
+  'doctor',
+  'work',
+  'vacation',
+  'sport',
+  'kindergeld',
+  'buergergeld'
+];
+
+function sanitizeCalendarIcon(value) {
+  const clean = String(value || '').trim().toLowerCase();
+  return ALLOWED_CALENDAR_ICONS.includes(clean) ? clean : 'calendar';
+}
+
+function sanitizeHexColor(value, fallback = '#38bdf8') {
+  const clean = String(value || '').trim();
+  return /^#[0-9a-fA-F]{6}$/.test(clean) ? clean.toLowerCase() : fallback;
+}
+
 function isIPv4(value) {
   if (typeof value !== 'string') return false;
   const parts = value.trim().split('.');
@@ -110,8 +134,9 @@ function sanitizeAppointments(value) {
     
     const description = String(appt?.description || '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 500);
     const remind = Boolean(appt?.remind);
-    
-    acc.push({ id, title, date, time, description, remind });
+    const icon = sanitizeCalendarIcon(appt?.icon);
+
+    acc.push({ id, title, date, time, description, remind, icon });
     return acc;
   }, []);
 }
@@ -142,6 +167,9 @@ function validateTasmotaStructure(data) {
 }
 
 module.exports = {
+  ALLOWED_CALENDAR_ICONS,
+  sanitizeCalendarIcon,
+  sanitizeHexColor,
   isIPv4,
   isPrivateIPv4,
   isPrivateBaseIp,

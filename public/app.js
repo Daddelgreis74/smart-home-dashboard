@@ -1,7 +1,7 @@
 import { Config } from './js/modules/config.js';
 import { applyTheme, updateDateTime, getLangText, playSound } from './js/modules/utils.js';
 import { loadWeather } from './js/modules/weather.js';
-import { loadICS, initCalendar } from './js/modules/calendar.js';
+import { loadICS, initCalendar } from './js/modules/calendar.js?v=ics1';
 import { initRadioWidget, initFritzRadioPopup, initRadioWakeGuards, isPlaying, updateRadioUi } from './js/modules/radio.js';
 import { initSensorWidget, renderSensorSettings, refreshSensorWidget } from './js/modules/sensors.js';
 import { initSystemBargraph } from './js/modules/system.js';

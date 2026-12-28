@@ -2,8 +2,64 @@ import { Config } from './config.js';
 import { getLangText, playSound } from './utils.js';
 
 export let appointmentsList = [];
+export let icsEventsList = [];
+export let icsCalendarsList = [];
 export let checkedCalendarReminders = new Set();
 export let disabledAppointmentReminders = new Set(JSON.parse(localStorage.getItem('disabled_reminders') || '[]'));
+
+export const CALENDAR_ICONS = [
+  { key: 'calendar', label: 'Standard', src: '/icons/3d/calendar.png' },
+  { key: 'family', label: 'Familie', src: '/icons/3d/calendar/family.png' },
+  { key: 'birthday', label: 'Geburtstag', src: '/icons/3d/calendar/birthday.png' },
+  { key: 'holiday', label: 'Feiertag', src: '/icons/3d/calendar/holiday.png' },
+  { key: 'school', label: 'Schule', src: '/icons/3d/calendar/school.png' },
+  { key: 'doctor', label: 'Arzt', src: '/icons/3d/calendar/doctor.png' },
+  { key: 'work', label: 'Arbeit', src: '/icons/3d/calendar/work.png' },
+  { key: 'vacation', label: 'Urlaub', src: '/icons/3d/calendar/vacation.png' },
+  { key: 'sport', label: 'Sport', src: '/icons/3d/calendar/sport.png' },
+  { key: 'kindergeld', label: 'Kindergeld', src: '/icons/3d/calendar/kindergeld.png' },
+  { key: 'buergergeld', label: 'Bürgergeld', src: '/icons/3d/calendar/buergergeld.png' }
+];
+
+export function getCalendarIconSrc(iconKey) {
+  const found = CALENDAR_ICONS.find(i => i.key === iconKey);
+  return found ? found.src : '/icons/3d/calendar.png';
+}
+
+function escapeHtml(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function setupIconPicker(containerId, hiddenInputId) {
+  const container = document.getElementById(containerId);
+  const hiddenInput = document.getElementById(hiddenInputId);
+  if (!container || !hiddenInput) return;
+
+  const setActive = (key) => {
+    hiddenInput.value = key;
+    container.querySelectorAll('.calendar-icon-option').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.icon === key);
+    });
+  };
+
+  container.innerHTML = CALENDAR_ICONS.map(ic => `
+    <button type="button" class="calendar-icon-option ${ic.key === (hiddenInput.value || 'calendar') ? 'active' : ''}" data-icon="${ic.key}" title="${escapeHtml(ic.label)}">
+      <img src="${ic.src}" alt="${escapeHtml(ic.label)}">
+      <span>${escapeHtml(ic.label)}</span>
+    </button>
+  `).join('');
+
+  container.querySelectorAll('.calendar-icon-option').forEach(btn => {
+    btn.addEventListener('click', () => setActive(btn.dataset.icon));
+  });
+
+  return setActive;
+}
 
 export function saveDisabledReminders() {
   localStorage.setItem('disabled_reminders', JSON.stringify([...disabledAppointmentReminders]));
@@ -144,6 +200,11 @@ export function initCalendar(socket) {
   const calendarAddForm = document.getElementById('calendarAddForm');
   const calendarAddModal = document.getElementById('calendarAddModal');
 
+  let setApptIcon = null;
+  if (document.getElementById('apptIconPicker')) {
+    setApptIcon = setupIconPicker('apptIconPicker', 'apptIcon');
+  }
+
   if (addEventBtn) {
     addEventBtn.addEventListener('click', () => {
       const today = new Date().toISOString().split('T')[0];
@@ -158,6 +219,7 @@ export function initCalendar(socket) {
       if (descInput) descInput.value = '';
       if (timeInput) timeInput.value = '12:00';
       if (remindInput) remindInput.checked = false;
+      if (setApptIcon) setApptIcon('calendar');
 
       if (calendarAddModal) calendarAddModal.removeAttribute('hidden');
     });
@@ -178,6 +240,7 @@ export function initCalendar(socket) {
       const time = document.getElementById('apptTime')?.value;
       const description = document.getElementById('apptDesc')?.value.trim();
       const remind = document.getElementById('apptRemind')?.checked || false;
+      const icon = document.getElementById('apptIcon')?.value || 'calendar';
 
       if (!title || !date || !time) return;
 
@@ -185,7 +248,7 @@ export function initCalendar(socket) {
         const response = await fetch('/api/appointments', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title, date, time, description, remind })
+          body: JSON.stringify({ title, date, time, description, remind, icon })
         });
         const data = await response.json();
         if (data.success) {
@@ -204,9 +267,15 @@ export function initCalendar(socket) {
   if (socket) {
     socket.on('appointments-updated', (appointments) => {
       appointmentsList = appointments;
-      renderAppointments(appointments);
+      renderAppointments(appointmentsList, icsEventsList);
+    });
+    socket.on('calendar-ics-updated', () => {
+      fetchAppointments();
+      fetchIcsCalendars();
     });
   }
+
+  initIcsCalendarSettings();
 
   // Sound & Loop Settings Felder initialisieren
   const reminderSoundSelector = document.getElementById('reminderSound');
@@ -243,23 +312,42 @@ export function initCalendar(socket) {
 
 export async function fetchAppointments() {
   try {
-    const response = await fetch('/api/appointments');
-    if (response.ok) {
-      appointmentsList = await response.json();
-      renderAppointments(appointmentsList);
+    const [apptRes, icsRes] = await Promise.all([
+      fetch('/api/appointments'),
+      fetch('/api/appointments/ics-events')
+    ]);
+    if (apptRes.ok) {
+      appointmentsList = await apptRes.json();
     }
+    if (icsRes.ok) {
+      const parsedIcs = await icsRes.json();
+      icsEventsList = Array.isArray(parsedIcs) ? parsedIcs : [];
+    }
+    renderAppointments(appointmentsList, icsEventsList);
   } catch (err) {
     console.error("Error fetching appointments:", err);
   }
 }
 
-export function renderAppointments(appointments) {
+export function renderAppointments(appointments = appointmentsList, icsEvents = icsEventsList) {
   const container = document.getElementById('calendarBody');
   if (!container) return;
 
   container.innerHTML = '';
 
-  if (!appointments || appointments.length === 0) {
+  const combined = [
+    ...(Array.isArray(appointments) ? appointments.map(a => ({ ...a, source: 'manual' })) : []),
+    ...(Array.isArray(icsEvents) ? icsEvents : [])
+  ].sort((a, b) => {
+    if (a.date !== b.date) return String(a.date).localeCompare(String(b.date));
+    const aAllDay = Boolean(a.allDay);
+    const bAllDay = Boolean(b.allDay);
+    if (aAllDay !== bAllDay) return aAllDay ? -1 : 1;
+    if (a.time !== b.time) return String(a.time || '').localeCompare(String(b.time || ''));
+    return String(a.title || '').localeCompare(String(b.title || ''));
+  });
+
+  if (combined.length === 0) {
     const noEvents = document.createElement('div');
     noEvents.className = 'calendar-no-events';
     noEvents.setAttribute('data-i18n', 'calendar_no_events');
@@ -271,33 +359,246 @@ export function renderAppointments(appointments) {
   const list = document.createElement('div');
   list.className = 'calendar-list';
 
-  appointments.forEach(appt => {
+  combined.forEach(appt => {
     const item = document.createElement('div');
     item.className = 'calendar-item';
+    if (appt.source === 'ics' && appt.calendarColor) {
+      item.style.borderLeftColor = appt.calendarColor;
+    }
 
-    const [, month, day] = appt.date.split('-');
-    const formattedDate = `${day}.${month}.`;
+    const [, month, day] = String(appt.date || '').split('-');
+    const formattedDate = day && month ? `${day}.${month}.` : appt.date;
+    const iconSrc = getCalendarIconSrc(appt.icon);
+    const timeBadge = appt.allDay
+      ? '<span class="calendar-item-time calendar-item-allday">Ganztägig</span>'
+      : `<span class="calendar-item-time">${escapeHtml(appt.time)}</span>`;
+
+    const calBadge = appt.source === 'ics' && appt.calendarTitle
+      ? `<span class="calendar-ics-badge" style="--cal-color:${escapeHtml(appt.calendarColor || '#38bdf8')};">${escapeHtml(appt.calendarTitle)}</span>`
+      : '';
+
+    const deleteBtn = appt.source === 'manual'
+      ? `<div class="calendar-item-actions">
+           <button class="calendar-item-del-btn" onclick="deleteAppointment('${escapeHtml(appt.id)}')" title="Löschen">
+             <i class="fas fa-trash-alt"></i>
+           </button>
+         </div>`
+      : '';
 
     item.innerHTML = `
+      <img class="calendar-item-icon" src="${iconSrc}" alt="">
       <div class="calendar-item-info">
         <div class="calendar-item-header">
-          <span class="calendar-item-time">${appt.time}</span>
-          <span class="calendar-item-date">${formattedDate}</span>
-          <div class="calendar-item-title">${appt.title}</div>
+          ${timeBadge}
+          <span class="calendar-item-date">${escapeHtml(formattedDate)}</span>
+          ${calBadge}
+          <div class="calendar-item-title">${escapeHtml(appt.title)}</div>
         </div>
-        ${appt.description ? `<div class="calendar-item-desc">${appt.description}</div>` : ''}
+        ${appt.description ? `<div class="calendar-item-desc">${escapeHtml(appt.description)}</div>` : ''}
       </div>
-      <div class="calendar-item-actions">
-        <button class="calendar-item-del-btn" onclick="deleteAppointment('${appt.id}')" title="Löschen">
-          <i class="fas fa-trash-alt"></i>
-        </button>
-      </div>
+      ${deleteBtn}
     `;
     list.appendChild(item);
   });
 
   container.appendChild(list);
 }
+
+let setIcsCalIconFn = null;
+
+function updateIcsColorSwatches(color) {
+  const normalized = String(color || '').toLowerCase();
+  document.querySelectorAll('#icsCalColorSwatches .ics-color-swatch').forEach(btn => {
+    btn.classList.toggle('active', String(btn.dataset.color || '').toLowerCase() === normalized);
+  });
+}
+
+export function resetIcsCalendarForm() {
+  const editIdEl = document.getElementById('icsCalEditId');
+  const titleEl = document.getElementById('icsCalTitle');
+  const colorEl = document.getElementById('icsCalColor');
+  const fileEl = document.getElementById('icsCalFile');
+  const remindEl = document.getElementById('icsCalRemind');
+  const saveBtn = document.getElementById('saveIcsCalBtn');
+  const cancelBtn = document.getElementById('cancelEditIcsCalBtn');
+  const hintEl = document.getElementById('icsCalFileHint');
+
+  if (editIdEl) editIdEl.value = '';
+  if (titleEl) titleEl.value = '';
+  if (colorEl) colorEl.value = '#38bdf8';
+  updateIcsColorSwatches('#38bdf8');
+  if (setIcsCalIconFn) setIcsCalIconFn('calendar');
+  if (fileEl) fileEl.value = '';
+  if (remindEl) remindEl.checked = false;
+  if (saveBtn) saveBtn.innerHTML = '<i class="fas fa-plus"></i> ICS-Kalender hinzufügen';
+  if (cancelBtn) cancelBtn.setAttribute('hidden', '');
+  if (hintEl) hintEl.style.display = 'none';
+}
+
+export function editIcsCalendar(id) {
+  const cal = icsCalendarsList.find(c => c.id === id);
+  if (!cal) return;
+
+  const editIdEl = document.getElementById('icsCalEditId');
+  const titleEl = document.getElementById('icsCalTitle');
+  const colorEl = document.getElementById('icsCalColor');
+  const fileEl = document.getElementById('icsCalFile');
+  const remindEl = document.getElementById('icsCalRemind');
+  const saveBtn = document.getElementById('saveIcsCalBtn');
+  const cancelBtn = document.getElementById('cancelEditIcsCalBtn');
+  const hintEl = document.getElementById('icsCalFileHint');
+
+  if (editIdEl) editIdEl.value = cal.id;
+  if (titleEl) titleEl.value = cal.title || '';
+  if (colorEl) colorEl.value = cal.color || '#38bdf8';
+  updateIcsColorSwatches(cal.color || '#38bdf8');
+  if (setIcsCalIconFn) setIcsCalIconFn(cal.icon || 'calendar');
+  if (fileEl) fileEl.value = '';
+  if (remindEl) remindEl.checked = Boolean(cal.remind);
+  if (saveBtn) saveBtn.innerHTML = '<i class="fas fa-save"></i> Änderungen speichern';
+  if (cancelBtn) cancelBtn.removeAttribute('hidden');
+  if (hintEl) hintEl.style.display = 'block';
+}
+
+export async function deleteIcsCalendar(id) {
+  if (!confirm('Diesen ICS-Kalender wirklich entfernen?')) return;
+  try {
+    const res = await fetch(`/api/appointments/ics-calendars/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
+    const data = await res.json();
+    if (data.success) {
+      if (document.getElementById('icsCalEditId')?.value === id) {
+        resetIcsCalendarForm();
+      }
+      await Promise.all([fetchIcsCalendars(), fetchAppointments()]);
+    } else {
+      alert(data.error || 'Fehler beim Löschen des ICS-Kalenders.');
+    }
+  } catch (err) {
+    console.error('Error deleting ICS calendar:', err);
+  }
+}
+
+export async function fetchIcsCalendars() {
+  try {
+    const res = await fetch('/api/appointments/ics-calendars');
+    if (!res.ok) return;
+    const data = await res.json();
+    icsCalendarsList = Array.isArray(data) ? data : [];
+    renderIcsCalendarsList();
+  } catch (err) {
+    console.error('Error fetching ICS calendars:', err);
+  }
+}
+
+function renderIcsCalendarsList() {
+  const container = document.getElementById('icsCalendarsList');
+  if (!container) return;
+
+  if (!icsCalendarsList || icsCalendarsList.length === 0) {
+    container.innerHTML = '<p style="font-size: 0.85rem; color: var(--text-muted); margin: 0;">Noch keine ICS-Kalender importiert.</p>';
+    return;
+  }
+
+  container.innerHTML = icsCalendarsList.map(cal => `
+    <div class="ics-cal-row">
+      <div class="ics-cal-main">
+        <img class="ics-cal-icon" src="${getCalendarIconSrc(cal.icon)}" alt="">
+        <div class="ics-cal-meta">
+          <div class="ics-cal-title-row">
+            <span class="ics-cal-dot" style="background:${escapeHtml(cal.color || '#38bdf8')};"></span>
+            <span class="ics-cal-title">${escapeHtml(cal.title)}</span>
+          </div>
+          <span class="ics-cal-sub">${Number(cal.upcomingCount || 0)} Termine (30 Tage)${cal.remind ? ' · 🔔 Erinnerung aktiv' : ''}</span>
+        </div>
+      </div>
+      <div class="ics-cal-actions">
+        <button type="button" class="ics-cal-btn" onclick="editIcsCalendar('${escapeHtml(cal.id)}')" title="Bearbeiten / .ics ersetzen">
+          <i class="fas fa-pen"></i>
+        </button>
+        <button type="button" class="ics-cal-btn danger" onclick="deleteIcsCalendar('${escapeHtml(cal.id)}')" title="Löschen">
+          <i class="fas fa-trash-alt"></i>
+        </button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function initIcsCalendarSettings() {
+  if (document.getElementById('icsCalIconPicker')) {
+    setIcsCalIconFn = setupIconPicker('icsCalIconPicker', 'icsCalIcon');
+  }
+
+  const colorInput = document.getElementById('icsCalColor');
+  if (colorInput) {
+    colorInput.addEventListener('input', (e) => updateIcsColorSwatches(e.target.value));
+  }
+
+  document.querySelectorAll('#icsCalColorSwatches .ics-color-swatch').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const c = btn.dataset.color;
+      if (colorInput) colorInput.value = c;
+      updateIcsColorSwatches(c);
+    });
+  });
+
+  const saveBtn = document.getElementById('saveIcsCalBtn');
+  if (saveBtn) {
+    saveBtn.addEventListener('click', async () => {
+      const editId = document.getElementById('icsCalEditId')?.value.trim() || '';
+      const title = document.getElementById('icsCalTitle')?.value.trim() || '';
+      const color = document.getElementById('icsCalColor')?.value || '#38bdf8';
+      const icon = document.getElementById('icsCalIcon')?.value || 'calendar';
+      const remind = document.getElementById('icsCalRemind')?.checked || false;
+      const fileInput = document.getElementById('icsCalFile');
+      const file = fileInput?.files?.[0] || null;
+
+      if (!title) {
+        alert('Bitte einen Kalender-Titel eingeben.');
+        return;
+      }
+      if (!editId && !file) {
+        alert('Bitte eine .ics-Datei auswählen.');
+        return;
+      }
+
+      const formData = new FormData();
+      if (editId) formData.append('id', editId);
+      formData.append('title', title);
+      formData.append('color', color);
+      formData.append('icon', icon);
+      formData.append('remind', String(remind));
+      if (file) formData.append('icsFile', file);
+
+      try {
+        const res = await fetch('/api/appointments/ics-calendars', {
+          method: 'POST',
+          body: formData
+        });
+        const data = await res.json();
+        if (data.success) {
+          resetIcsCalendarForm();
+          await Promise.all([fetchIcsCalendars(), fetchAppointments()]);
+        } else {
+          alert(data.error || 'Fehler beim Speichern des ICS-Kalenders.');
+        }
+      } catch (err) {
+        console.error('Error saving ICS calendar:', err);
+      }
+    });
+  }
+
+  const cancelBtn = document.getElementById('cancelEditIcsCalBtn');
+  if (cancelBtn) {
+    cancelBtn.addEventListener('click', resetIcsCalendarForm);
+  }
+
+  fetchIcsCalendars();
+}
+
+window.editIcsCalendar = editIcsCalendar;
+window.deleteIcsCalendar = deleteIcsCalendar;
 
 export async function deleteAppointment(id) {
   if (!confirm(getLangText('deletePersonConfirm') || 'Termin wirklich löschen?')) return;
@@ -332,10 +633,13 @@ export function stopReminderSound() {
 
 export function checkCalendarReminders() {
   const now = new Date();
-  const todayStr = now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0') + '-' + String(now.getDate()).padStart(2,'0');
+  const combined = [
+    ...(Array.isArray(appointmentsList) ? appointmentsList : []),
+    ...(Array.isArray(icsEventsList) ? icsEventsList : [])
+  ];
 
-  appointmentsList.forEach(appt => {
-    if (!appt.remind || disabledAppointmentReminders.has(appt.id)) return;
+  combined.forEach(appt => {
+    if (!appt.remind || appt.allDay || disabledAppointmentReminders.has(appt.id)) return;
 
     const apptDateTime = new Date(`${appt.date}T${appt.time}`);
     const offsets = [60, 45, 30, 15, 0];
