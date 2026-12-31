@@ -7,6 +7,13 @@ export let icsCalendarsList = [];
 export let checkedCalendarReminders = new Set();
 export let disabledAppointmentReminders = new Set(JSON.parse(localStorage.getItem('disabled_reminders') || '[]'));
 
+export function getLocalTodayStr() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+let lastCalendarDate = getLocalTodayStr();
+
 export const CALENDAR_ICONS = [
   { key: 'calendar', label: 'Standard', src: '/icons/3d/calendar.png' },
   { key: 'family', label: 'Familie', src: '/icons/3d/calendar/family.png' },
@@ -306,8 +313,23 @@ export function initCalendar(socket) {
   // Initial laden
   fetchAppointments();
 
-  // Erinnerungs-Check alle 30 Sekunden starten
+  // Erinnerungs-Check & Tageswechsel-Erkennung alle 30 Sekunden starten
   setInterval(checkCalendarReminders, 30000);
+
+  // Hintergrund-Refresh alle 12 Stunden (analog zum Abfallkalender)
+  setInterval(fetchAppointments, 12 * 60 * 60 * 1000);
+
+  // Bei Reaktivierung eines Tablets/Tabs sofort auf Tageswechsel prüfen
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      const todayStr = getLocalTodayStr();
+      if (todayStr !== lastCalendarDate) {
+        lastCalendarDate = todayStr;
+        fetchAppointments();
+        fetchIcsCalendars();
+      }
+    }
+  });
 }
 
 export async function fetchAppointments() {
@@ -335,10 +357,14 @@ export function renderAppointments(appointments = appointmentsList, icsEvents = 
 
   container.innerHTML = '';
 
+  const todayStr = getLocalTodayStr();
+
   const combined = [
     ...(Array.isArray(appointments) ? appointments.map(a => ({ ...a, source: 'manual' })) : []),
     ...(Array.isArray(icsEvents) ? icsEvents : [])
-  ].sort((a, b) => {
+  ]
+    .filter(appt => String(appt.date || '') >= todayStr)
+    .sort((a, b) => {
     if (a.date !== b.date) return String(a.date).localeCompare(String(b.date));
     const aAllDay = Boolean(a.allDay);
     const bAllDay = Boolean(b.allDay);
@@ -632,6 +658,13 @@ export function stopReminderSound() {
 
 
 export function checkCalendarReminders() {
+  const todayStr = getLocalTodayStr();
+  if (todayStr !== lastCalendarDate) {
+    lastCalendarDate = todayStr;
+    fetchAppointments();
+    fetchIcsCalendars();
+  }
+
   const now = new Date();
   const combined = [
     ...(Array.isArray(appointmentsList) ? appointmentsList : []),

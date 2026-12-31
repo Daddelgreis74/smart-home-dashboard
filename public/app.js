@@ -1,7 +1,7 @@
 import { Config } from './js/modules/config.js';
 import { applyTheme, updateDateTime, getLangText, playSound } from './js/modules/utils.js';
 import { loadWeather } from './js/modules/weather.js';
-import { loadICS, initCalendar } from './js/modules/calendar.js?v=ics1';
+import { loadICS, initCalendar } from './js/modules/calendar.js?v=ics2';
 import { initRadioWidget, initFritzRadioPopup, initRadioWakeGuards, isPlaying, updateRadioUi } from './js/modules/radio.js';
 import { initSensorWidget, renderSensorSettings, refreshSensorWidget } from './js/modules/sensors.js';
 import { initSystemBargraph } from './js/modules/system.js';
@@ -55,7 +55,7 @@ function init() {
   loadWeather();
   setInterval(loadWeather, 15 * 60 * 1000); // Automatisches Hintergrund-Wetter-Update alle 15 Minuten
   loadICS();
-  setInterval(loadICS, 60 * 60 * 1000); // Automatisches Hintergrund-Abfallkalender-Update jede Stunde
+  setInterval(loadICS, 12 * 60 * 60 * 1000); // Automatisches Hintergrund-Abfallkalender-Update alle 12 Stunden
   
   // Module isoliert initialisieren, damit ein einzelner Widget-Fehler nicht das gesamte Dashboard blockiert
   const initializers = [
